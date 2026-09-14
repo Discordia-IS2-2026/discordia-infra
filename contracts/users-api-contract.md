@@ -1,142 +1,235 @@
-# Contrato de API — discordia-users
+# Discordia Users
 
-Consumido por: los tres clientes (`discordia-web`, `discordia-mobile`, `discordia-backoffice`),
+Servicio encargado de la autenticacion y gestion de usuarios.
 
-## `POST /auth/register`
+Actualmente incluye:
 
-**Request**
-```json
-{ "email": "lucia@test.com", "password": "Passw0rd1" }
-```
+- Registro de usuarios
+- Inicio de sesion
+- Renovacion de sesion
+- Cierre de sesion
+- Recuperacion de contraseña
 
-**Response 201**
-```json
-{ "accessToken": "eyJ...", "refreshToken": "8f3a..." }
-```
-Supuesto: el registro deja al usuario logueado de una (consistente con
-la US 1, CA 1: *"se crea la cuenta y el usuario accede a la
-plataforma"*), en vez de exigir un login aparte después.
+## API
 
-**Errores esperados**
-- `409` — email ya registrado
-- `422` — email con formato inválido, o contraseña que no cumple la
-  política (8+ caracteres, mayúscula, minúscula, número)
+### POST `/auth/register`
 
----
+Registra un nuevo usuario.
 
-## `POST /auth/login`
+#### Recibe
 
-**Request**
-```json
-{ "email": "lucia@test.com", "password": "Passw0rd1" }
-```
+    {
+      "name": "Ana Perez",
+      "email": "ana@example.com",
+      "password": "Passw0rd"
+    }
 
-**Response 200**
-```json
-{ "accessToken": "eyJ...", "refreshToken": "8f3a..." }
-```
+La contraseña debe tener:
 
-**Errores esperados**
-- `401` — email o contraseña incorrectos. **Mismo mensaje genérico** en
-  ambos casos (anti-enumeración), sin indicar cuál de los dos campos
-  falló.
+- Al menos 8 caracteres
+- Una mayuscula
+- Una minuscula
+- Un numero
 
----
+#### Devuelve - 201
 
-## `POST /auth/refresh`
+Si el registro es exitoso, se crea la cuenta y se devuelve una sesion.
 
-**Request**
-```json
-{ "refreshToken": "8f3a..." }
-```
+    {
+      "user": {
+        "id": "uuid",
+        "name": "Ana Perez",
+        "email": "ana@example.com",
+        "created_at": "2026-09-13T20:00:00Z"
+      },
+      "access_token": "jwt...",
+      "refresh_token": "refresh...",
+      "expires_in": 3600
+    }
 
-**Response 200**
-```json
-{ "accessToken": "eyJ...", "refreshToken": "8f3a..." }
-```
+#### Errores
 
-**Errores esperados**
-- `401` — refresh token inválido o expirado (el cliente debe mandar al
-  usuario a `/login` en este caso)
+- `400` : Email invalido o contraseña insegura.
+- `409` : El email ya esta registrado.
 
 ---
 
-## `POST /auth/recover`
+### POST `/auth/login`
 
-**Request**
-```json
-{ "email": "lucia@test.com" }
-```
+Inicia sesion con email y contraseña.
 
-**Response 200** — **siempre el mismo mensaje**, exista o no el email:
-```json
-{ "message": "Si el email existe, vas a recibir un enlace de recupero" }
-```
+#### Recibe
 
----
+    {
+      "email": "ana@example.com",
+      "password": "Passw0rd"
+    }
 
-## `POST /auth/recover/confirm`
+#### Devuelve - 200
 
-**Request**
-```json
-{ "token": "token-recibido-por-email", "newPassword": "NuevaPass1" }
-```
+    {
+      "user": {
+        "id": "uuid",
+        "name": "Ana Perez",
+        "email": "ana@example.com",
+        "created_at": "2026-09-13T20:00:00Z"
+      },
+      "access_token": "jwt...",
+      "refresh_token": "refresh...",
+      "expires_in": 3600
+    }
 
-**Response 200**
-```json
-{ "message": "Contraseña actualizada" }
-```
+#### Errores
 
-**Errores esperados**
-- `400` — token inválido, ya usado, o expirado (máx. 1 hora de vida)
-- `422` — la nueva contraseña no cumple la política
+- `401` : Credenciales invalidas.
 
----
-
-## `GET /users/me`
-
-Requiere `Authorization: Bearer <accessToken>`.
-
-**Response 200**
-```json
-{
-  "id": "user-123",
-  "displayName": "Lucía",
-  "bio": "Master de una mesa de rol los viernes",
-  "avatarUrl": "http://localhost:9000/discordia-media/avatar/abc.png"
-}
-```
-
-Nota: **no debe incluir** `email` ni ningún dato privado en este
-endpoint según el RNF de minimización de datos en APIs — si el email
-hace falta en algún lado del frontend, debe ser un campo explícito y
-justificado, no "porque ya está en el objeto".
+Se devuelve el mismo error tanto si el email no existe como si la contraseña es incorrecta.
 
 ---
 
-## `PUT /users/me`
+### POST `/auth/refresh`
 
-Requiere `Authorization: Bearer <accessToken>`.
+Renueva la sesion utilizando un refresh token.
 
-**Request**
-```json
-{
-  "displayName": "Lucía G.",
-  "bio": "Master de una mesa de rol los viernes",
-  "avatarUrl": "http://localhost:9000/discordia-media/avatar/abc.png"
-}
-```
+#### Recibe
 
-**Response 200** — mismo shape que `GET /users/me`, ya actualizado.
+    {
+      "refresh_token": "refresh..."
+    }
 
-**Errores esperados**
-- `422` — `displayName` vacío o `bio` supera el largo máximo
+#### Devuelve - 200
+
+Una nueva sesion con los tokens correspondientes.
+
+#### Errores
+
+- `401` : Refresh token invalido o expirado.
 
 ---
 
-## Formato de error asumido
+### POST `/auth/logout`
 
-```json
-{ "detail": "mensaje de error legible" }
-```
+Cierra la sesion del usuario.
+
+Este endpoint requiere autenticacion mediante JWT.
+
+#### Header
+
+    Authorization: Bearer <access_token>
+
+#### Recibe
+
+El body es opcional. Puede recibir el refresh token para invalidarlo tambien.
+
+    {
+      "refresh_token": "refresh..."
+    }
+
+#### Devuelve - 204
+
+La sesion fue cerrada correctamente.
+
+#### Errores
+
+- `401` : Token invalido o usuario no autenticado.
+
+---
+
+### POST `/auth/password/forgot`
+
+Solicita la recuperacion de contraseña.
+
+#### Recibe
+
+    {
+      "email": "ana@example.com"
+    }
+
+#### Devuelve - 202
+
+Se devuelve el mismo mensaje independientemente de si el email esta registrado o no.
+
+    {
+      "message": "Si el correo esta registrado, vas a recibir un email con instrucciones para recuperar tu contraseña."
+    }
+
+El enlace de recuperacion es:
+
+- De un solo uso.
+- Valido por un maximo de 1 hora.
+
+#### Errores
+
+- `429` : Se supero el limite de solicitudes de recuperacion.
+
+---
+
+### POST `/auth/password/reset`
+
+Permite establecer una nueva contraseña utilizando el token recibido por email.
+
+#### Recibe
+
+    {
+      "token": "token-de-recuperacion",
+      "new_password": "NewPassw0rd",
+      "new_password_confirmation": "NewPassw0rd"
+    }
+
+La nueva contraseña debe cumplir los mismos requisitos que durante el registro.
+
+#### Devuelve - 200
+
+    {
+      "message": "Tu contraseña fue actualizada correctamente."
+    }
+
+El token utilizado queda invalidado.
+
+#### Errores
+
+- `400` : La contraseña no cumple los requisitos o no coincide con la confirmacion.
+- `410` : El token expiro o ya fue utilizado.
+
+---
+
+## Autenticacion
+
+Los endpoints que requieren autenticacion utilizan JWT.
+
+El token se envia mediante el header:
+
+    Authorization: Bearer <access_token>
+
+El JWT contiene informacion para identificar al usuario y su rol.
+
+Los access tokens tienen una duracion limitada. Para renovar la sesion se utiliza el refresh token.
+
+---
+
+## Contraseñas
+
+Las contraseñas deben cumplir:
+
+- Minimo 8 caracteres.
+- Al menos una mayuscula.
+- Al menos una minuscula.
+- Al menos un numero.
+
+Las contraseñas se almacenan de forma segura utilizando BCrypt.
+
+---
+
+## Manejo de errores
+
+Los errores de la API utilizan el formato `application/problem+json`.
+
+Ejemplo:
+
+    {
+      "type": "https://api.miapp.com/errors/invalid-credentials",
+      "title": "Credenciales invalidas",
+      "status": 401,
+      "detail": "Correo electronico o contraseña incorrectos."
+    }
 
