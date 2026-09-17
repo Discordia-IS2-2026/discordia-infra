@@ -56,6 +56,20 @@ services:
       timeout: 5s
       retries: 5
 
+  gateway:
+    build: ./discordia-gateway
+    environment:
+      PORT: 3000
+      JWT_SECRET: dev-secret-change-me
+      REDIS_URL: redis://redis:6379
+      USERS_SERVICE_URL: http://users:8000
+      MEDIA_SERVICE_URL: http://media:8001
+    ports:
+      - "3000:3000"
+    depends_on:
+      redis:
+        condition: service_healthy
+
 volumes:
   pg_data:
   cassandra_data:
