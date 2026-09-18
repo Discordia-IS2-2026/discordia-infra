@@ -51,7 +51,7 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "mc", "ready", "local"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -68,6 +68,22 @@ services:
       - "3000:3000"
     depends_on:
       redis:
+        condition: service_healthy
+      media:
+        condition: service_started
+    
+  media:
+    build: ../discordia-media
+    environment:
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_ACCESS_KEY: discordia
+      STORAGE_SECRET_KEY: discordia123
+      STORAGE_BUCKET: discordia-media
+      STORAGE_PUBLIC_BASE_URL: http://localhost:9000/discordia-media
+    ports:
+      - "8001:8001"
+    depends_on:
+      minio:
         condition: service_healthy
 
 volumes:
