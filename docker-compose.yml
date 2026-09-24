@@ -59,9 +59,11 @@ services:
 
   gateway:
     build: ../discordia-gateway
+    env_file:
+      - .env
     environment:
       PORT: 3000
-      JWT_SECRET: dev-secret-change-me
+      JWT_SECRET: ${JWT_SECRET}
       REDIS_URL: redis://redis:6379
       USERS_SERVICE_URL: http://users:8000
       MEDIA_SERVICE_URL: http://media:8001
@@ -91,10 +93,12 @@ services:
 
   users:
     build: ../discordia-users
+    env_file:
+      - .env
     environment:
       LOG_LEVEL: info
       ENVIRONMENT: development
-      JWT_SECRET: dev-secret-change-me
+      JWT_SECRET: ${JWT_SECRET}
       JWT_ALGORITHM: HS256
       ACCESS_TOKEN_EXPIRE_MINUTES: "60"
       REFRESH_TOKEN_EXPIRE_DAYS: "7"
@@ -107,12 +111,13 @@ services:
       HOST: "0.0.0.0"
       PORT: "8000"
       REDIS_URL: redis://redis:6379
-      SMTP_HOST: localhost
-      SMTP_PORT: "1025"
-      SMTP_USER: discordia
-      SMTP_PASSWORD: discordia
-      SMTP_FROM_EMAIL: no-reply@discordia.local
+      SMTP_HOST: smtp-relay.brevo.com
+      SMTP_PORT: "587"
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_FROM_EMAIL: discordiainge2@gmail.com
       FRONTEND_BASE_URL: http://localhost:5173
+      TEST_POSTGRES_DB: discordia_users_test
     ports:
       - "8000:8000"
     depends_on:
