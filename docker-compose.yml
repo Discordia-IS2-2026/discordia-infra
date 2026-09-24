@@ -11,6 +11,7 @@ services:
       - "5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U discordia"]
       interval: 5s
@@ -38,6 +39,17 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
   minio:
     image: coollabsio/minio:latest
@@ -123,6 +135,83 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+  messaging-migrate:
+    image: cassandra:4.1
+    volumes:
+      - ../discordia-messaging/db:/db:ro
+    command: ["cqlsh", "cassandra", "9042", "-f", "/db/schema.cql"]
+    depends_on:
+      cassandra:
+        condition: service_healthy
+    restart: "no"
+
+  messaging:
+    build: ../discordia-messaging
+    environment:
+      NODE_ENV: production
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: 9042
+      CASSANDRA_KEYSPACE: discordia_messaging
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      REDIS_URL: redis://redis:6379
+      SERVERS_SERVICE_URL: http://servers:4020
+      SKIP_MEMBERSHIP_CHECK: "false"
+      PORT: 4030
+      HEALTH_PORT: 4031
+    ports:
+      - "4030:4030"
+      - "4031:4031"
+    depends_on:
+      cassandra:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      messaging-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4031/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  servers-migrate:
+    build:
+      context: ../discordia-servers
+      target: build
+    environment:
+      DATABASE_URL: postgresql://discordia:discordia@postgres:5432/discordia_servers
+    command: ["npx", "prisma", "migrate", "deploy"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  servers:
+    build: ../discordia-servers
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      DATABASE_URL: postgresql://discordia:discordia@postgres:5432/discordia_servers
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      PORT: 4020
+    ports:
+      - "4020:4020"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      servers-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4020/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
 
 volumes:
   pg_data:
