@@ -165,6 +165,7 @@ services:
       REDIS_URL: redis://redis:6379
       SERVERS_SERVICE_URL: http://servers:4020
       JWT_SECRET: ${JWT_SECRET}
+      USERS_SERVICE_URL: http://users:8000
       SKIP_MEMBERSHIP_CHECK: "false"
       PORT: 4030
       HEALTH_PORT: 4031
