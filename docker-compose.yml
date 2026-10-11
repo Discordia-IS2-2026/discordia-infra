@@ -94,7 +94,9 @@ services:
         condition: service_healthy
       media:
         condition: service_started
-    
+      notifications:
+        condition: service_started
+
   media:
     build: ../discordia-media
     environment:
@@ -224,6 +226,48 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4020/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  notifications-migrate:
+    build:
+      context: ../discordia-notifications
+      target: build
+    environment:
+      DATABASE_URL: postgresql://discordia:discordia@postgres:5432/discordia_notifications
+    command: ["sh", "-c", "node scripts/ensure-database.mjs && npx prisma migrate deploy"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  notifications:
+    build: ../discordia-notifications
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      PORT: 4040
+      JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgresql://discordia:discordia@postgres:5432/discordia_notifications
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
+      RABBITMQ_SERVERS_EXCHANGE: discordia.servers
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "4040:4040"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      notifications-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4040/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 12
