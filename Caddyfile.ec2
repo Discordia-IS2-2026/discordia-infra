@@ -1,0 +1,37 @@
+# HTTPS automatico (Let's Encrypt) para los hostnames de DuckDNS. Unico servicio que escucha 80/443.
+# Hostnames y mail vienen del .env (API_HOST, WS_HOST, NOTIF_HOST, MEDIA_HOST, ACME_EMAIL).
+{
+	email {$ACME_EMAIL}
+}
+
+# API: gateway (REST, Socket.IO, /voice-socket). El webhook de LiveKit Cloud va DIRECTO a voice:
+# el gateway lo bloquea a proposito (se autentica por firma, no por JWT).
+{$API_HOST} {
+	handle /voice/webhooks/livekit {
+		reverse_proxy voice:4040
+	}
+	handle {
+		reverse_proxy gateway:3000
+	}
+}
+
+# Tiempo real: /ws = RabbitMQ Web-STOMP (orden de servidores, etc.); el resto = chat (solo con --profile chat).
+# En los fronts: VITE_RABBITMQ_WS_URL / EXPO_PUBLIC_RABBITMQ_WS_URL = wss://<WS_HOST>/ws
+{$WS_HOST} {
+	handle /ws* {
+		reverse_proxy rabbitmq:15674
+	}
+	handle {
+		reverse_proxy messaging:4030
+	}
+}
+
+# Notificaciones (Socket.IO).
+{$NOTIF_HOST} {
+	reverse_proxy notifications:4040
+}
+
+# Avatares/archivos (MinIO) por https. Si el hostname no resuelve todavia, solo falla ESTE bloque.
+{$MEDIA_HOST} {
+	reverse_proxy minio:9000
+}

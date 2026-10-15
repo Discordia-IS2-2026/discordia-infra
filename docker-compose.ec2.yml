@@ -1,0 +1,321 @@
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  caddy:
+    <<: *restart
+    image: caddy:2-alpine
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL}
+      API_HOST: ${API_HOST}
+      WS_HOST: ${WS_HOST}
+      NOTIF_HOST: ${NOTIF_HOST}
+      MEDIA_HOST: ${MEDIA_HOST}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile.ec2:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # certificados: no borrar
+      - caddy_config:/config
+    depends_on: [gateway, voice, notifications, rabbitmq]
+
+  postgres:
+    <<: *restart
+    image: postgres:16
+    environment:
+      POSTGRES_USER: discordia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: discordia
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro   # crea discordia_servers la primera vez
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U discordia"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    <<: *restart
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  rabbitmq:
+    <<: *restart
+    build: ./rabbitmq            # imagen propia: Web-STOMP + autenticacion por JWT (como en dev)
+    hostname: rabbitmq           # nombre de nodo estable (el volumen guarda datos ligados a este nombre)
+    environment:
+      # Usuario de servicio con clave propia (NO guest/guest): Web-STOMP se expone por Caddy.
+      RABBITMQ_DEFAULT_USER: discordia
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "rabbitmq-diagnostics -q ping && bash -ec 'exec 3<>/dev/tcp/127.0.0.1/5672; exec 4<>/dev/tcp/127.0.0.1/15674'"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  minio:
+    <<: *restart
+    image: coollabsio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: discordia
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${WEB_URL}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  gateway:
+    <<: *restart
+    build: ../discordia-gateway
+    environment:
+      PORT: 3000
+      JWT_SECRET: ${JWT_SECRET}
+      REDIS_URL: redis://redis:6379
+      USERS_SERVICE_URL: http://users:8000
+      MEDIA_SERVICE_URL: http://media:8001
+      SERVERS_SERVICE_URL: http://servers:4020
+      MESSAGING_SERVICE_URL: http://messaging:4030
+      NOTIFICATIONS_SERVICE_URL: http://notifications:4040
+      VOICE_SERVICE_URL: http://voice:4040       # /voice (REST) y /voice-socket (presencia)
+      CORS_ALLOWED_ORIGINS: ${CORS_ORIGINS}
+      TRUST_PROXY: "1"
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+    depends_on:
+      redis:
+        condition: service_healthy
+      media:
+        condition: service_started
+      notifications:
+        condition: service_started
+
+  media:
+    <<: *restart
+    build: ../discordia-media
+    environment:
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_PUBLIC_ENDPOINT: https://${MEDIA_HOST}
+      STORAGE_ACCESS_KEY: discordia
+      STORAGE_SECRET_KEY: ${MINIO_PASSWORD}
+      STORAGE_BUCKET: discordia-media
+      STORAGE_PUBLIC_BASE_URL: https://${MEDIA_HOST}/discordia-media
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  users:
+    <<: *restart
+    build: ../discordia-users
+    environment:
+      LOG_LEVEL: info
+      ENVIRONMENT: production
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+      REFRESH_TOKEN_EXPIRE_DAYS: "7"
+      PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: "60"
+      POSTGRES_USER: discordia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: discordia
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      HOST: "0.0.0.0"
+      PORT: "8000"
+      REDIS_URL: redis://redis:6379
+      SMTP_HOST: smtp-relay.brevo.com
+      SMTP_PORT: "587"
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL}
+      FRONTEND_BASE_URL: ${WEB_URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  servers-migrate:
+    build:
+      context: ../discordia-servers
+      target: build
+    environment:
+      DATABASE_URL: postgresql://discordia:${POSTGRES_PASSWORD}@postgres:5432/discordia_servers
+    command: ["npx", "prisma", "migrate", "deploy"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  servers:
+    <<: *restart
+    build: ../discordia-servers
+    environment:
+      NODE_ENV: production
+      JWT_SECRET: ${JWT_SECRET}
+      LOG_LEVEL: info
+      DATABASE_URL: postgresql://discordia:${POSTGRES_PASSWORD}@postgres:5432/discordia_servers
+      RABBITMQ_URL: amqp://discordia:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      RABBITMQ_MANAGEMENT_URL: http://rabbitmq:15672
+      RABBITMQ_AUTH_PORT: 4022
+      REDIS_URL: redis://redis:6379
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+      PORT: 4020
+    depends_on:
+      postgres:
+        condition: service_healthy
+      servers-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4020/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  notifications-migrate:
+    build:
+      context: ../discordia-notifications
+      target: build
+    environment:
+      DATABASE_URL: postgresql://discordia:${POSTGRES_PASSWORD}@postgres:5432/discordia_notifications
+    command: ["sh", "-c", "node scripts/ensure-database.mjs && npx prisma migrate deploy"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  notifications:
+    <<: *restart
+    build: ../discordia-notifications
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      PORT: 4040
+      JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgresql://discordia:${POSTGRES_PASSWORD}@postgres:5432/discordia_notifications
+      RABBITMQ_URL: amqp://discordia:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
+      RABBITMQ_SERVERS_EXCHANGE: discordia.servers
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      notifications-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4040/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # VOZ. Mismo puerto interno 4040 que notifications: no choca porque cada contenedor tiene su propia red
+  # y no se publican puertos al host.
+  voice:
+    <<: *restart
+    build: ../discordia-voice
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      PORT: 4040
+      JWT_SECRET: ${JWT_SECRET}
+      LIVEKIT_API_URL: ${LIVEKIT_API_URL}
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://discordia:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      SERVERS_SERVICE_URL: http://servers:4020
+      USERS_SERVICE_URL: http://users:8000
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      servers:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4040/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # ------------------------- CHAT (perfil "chat") -------------------------
+  cassandra:
+    <<: *restart
+    profiles: ["chat"]
+    image: cassandra:4.1
+    environment:
+      MAX_HEAP_SIZE: 1G
+      HEAP_NEWSIZE: 256M
+    volumes:
+      - cassandra_data:/var/lib/cassandra
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'describe cluster'"]
+      interval: 15s
+      timeout: 10s
+      retries: 12
+      start_period: 60s
+
+  messaging-migrate:
+    profiles: ["chat"]
+    image: cassandra:4.1
+    volumes:
+      - ../discordia-messaging/db:/db:ro
+    command: ["cqlsh", "cassandra", "9042", "-f", "/db/schema.cql"]
+    depends_on:
+      cassandra:
+        condition: service_healthy
+    restart: "no"
+
+  messaging:
+    <<: *restart
+    profiles: ["chat"]
+    build: ../discordia-messaging
+    environment:
+      NODE_ENV: production
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: 9042
+      CASSANDRA_KEYSPACE: discordia_messaging
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
+      RABBITMQ_URL: amqp://discordia:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      REDIS_URL: redis://redis:6379
+      SERVERS_SERVICE_URL: http://servers:4020
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+      SKIP_MEMBERSHIP_CHECK: "false"
+      PORT: 4030
+      HEALTH_PORT: 4031
+    depends_on:
+      messaging-migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pg_data:
+  cassandra_data:
+  minio_data:
+  rabbitmq_data:
+  caddy_data:
+  caddy_config:
