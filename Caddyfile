@@ -1,0 +1,19 @@
+{$API_DOMAIN} {
+    encode zstd gzip
+
+    handle /discordia-media/* {
+        reverse_proxy minio:9000
+    }
+
+    handle {
+        reverse_proxy gateway:3000
+    }
+}
+
+{$WS_DOMAIN} {
+    reverse_proxy messaging:4030
+}
+
+{$NOTIF_DOMAIN} {
+    reverse_proxy notifications:4040
+}
