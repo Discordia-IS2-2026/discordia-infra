@@ -1,6 +1,11 @@
 {$API_DOMAIN} {
     encode zstd gzip
 
+    @rabbitWebStomp path /ws /ws/*
+    handle @rabbitWebStomp {
+        reverse_proxy rabbitmq:15674
+    }
+
     handle /discordia-media/* {
         reverse_proxy minio:9000
     }
@@ -11,9 +16,17 @@
 }
 
 {$WS_DOMAIN} {
-    reverse_proxy messaging:4030
+    handle /socket.io/* {
+        reverse_proxy gateway:3000
+    }
+
+    respond 404
 }
 
 {$NOTIF_DOMAIN} {
-    reverse_proxy notifications:4040
+    handle /notifications/socket.io/* {
+        reverse_proxy gateway:3000
+    }
+
+    respond 404
 }

@@ -56,13 +56,9 @@ services:
       retries: 10
 
   rabbitmq:
-    image: rabbitmq:3.13-management
+    build: ./rabbitmq
     restart: unless-stopped
     hostname: ${RABBITMQ_NODE_HOSTNAME:-rabbitmq}
-    command:
-      - bash
-      - -c
-      - rabbitmq-plugins enable --offline rabbitmq_web_stomp && rabbitmq-server
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
@@ -202,6 +198,7 @@ services:
       PORT: "4020"
     expose:
       - "4020"
+      - "4022"
     networks:
       - discordia
     depends_on:
@@ -291,10 +288,7 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
-
   notifications-migrate:
-    profiles:
-      - notifications
     build:
       context: ../discordia-notifications
       target: build
@@ -312,8 +306,6 @@ services:
     restart: "no"
 
   notifications:
-    profiles:
-      - notifications
     build: ../discordia-notifications
     restart: unless-stopped
     environment:
@@ -355,7 +347,6 @@ services:
       timeout: 5s
       retries: 12
       start_period: 10s
-
   gateway:
     build: ../discordia-gateway
     restart: unless-stopped
@@ -393,6 +384,8 @@ services:
       servers:
         condition: service_healthy
       messaging:
+        condition: service_healthy
+      notifications:
         condition: service_healthy
 
   caddy:
