@@ -373,6 +373,7 @@ services:
       retries: 12
       start_period: 10s
   voice:
+    profiles: ["voice"]
     build: ../discordia-voice
     restart: unless-stopped
     environment:
@@ -384,10 +385,10 @@ services:
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
       SERVERS_SERVICE_URL: http://servers:4020
 
-      LIVEKIT_API_URL: ${LIVEKIT_API_URL:?falta LIVEKIT_API_URL}
-      LIVEKIT_PUBLIC_URL: ${LIVEKIT_URL:?falta LIVEKIT_URL}
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?falta LIVEKIT_API_KEY}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?falta LIVEKIT_API_SECRET}
+      LIVEKIT_API_URL: ${LIVEKIT_API_URL:-}
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
 
       LIVEKIT_TOKEN_TTL_SECONDS: "300"
       LIVEKIT_EMPTY_TIMEOUT_SECONDS: "60"
@@ -456,8 +457,6 @@ services:
       messaging:
         condition: service_healthy
       notifications:
-        condition: service_healthy
-      voice:
         condition: service_healthy
     healthcheck:
       test:

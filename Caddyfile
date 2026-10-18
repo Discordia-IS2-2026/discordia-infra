@@ -10,6 +10,10 @@
         reverse_proxy minio:9000
     }
 
+    handle /voice/webhooks/livekit {
+        reverse_proxy voice:4040
+    }
+
     handle {
         reverse_proxy gateway:3000
     }
