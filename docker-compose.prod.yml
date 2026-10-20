@@ -266,6 +266,25 @@ services:
         condition: service_healthy
     restart: "no"
 
+  messaging-search-backfill:
+    build: ../discordia-messaging
+    command: ["node", "dist/jobs/backfill-search.js", "--once"]
+    environment:
+      NODE_ENV: production
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: "9042"
+      CASSANDRA_KEYSPACE: discordia_messaging
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
+      JWT_SECRET: ${JWT_SECRET}
+    networks:
+      - discordia
+    depends_on:
+      cassandra:
+        condition: service_healthy
+      messaging-migrate:
+        condition: service_completed_successfully
+    restart: "on-failure:3"
+
   messaging:
     build: ../discordia-messaging
     restart: unless-stopped
@@ -384,7 +403,7 @@ services:
       REDIS_URL: redis://redis:6379
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
       SERVERS_SERVICE_URL: http://servers:4020
-
+      USERS_SERVICE_URL: http://users:8000
       LIVEKIT_API_URL: ${LIVEKIT_API_URL:-}
       LIVEKIT_PUBLIC_URL: ${LIVEKIT_URL:-}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
