@@ -190,6 +190,23 @@ services:
         condition: service_healthy
     restart: "no"
 
+  messaging-search-backfill:
+    build: ../discordia-messaging
+    command: ["node", "dist/jobs/backfill-search.js", "--once"]
+    environment:
+      NODE_ENV: production
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: 9042
+      CASSANDRA_KEYSPACE: discordia_messaging
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
+      JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
+    depends_on:
+      cassandra:
+        condition: service_healthy
+      messaging-migrate:
+        condition: service_completed_successfully
+    restart: "on-failure:3"
+
   messaging:
     build: ../discordia-messaging
     environment:

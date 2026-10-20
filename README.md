@@ -47,8 +47,34 @@ actualiza el esquema de Cassandra, volver a ejecutar `messaging-migrate`:
 docker compose --env-file .env.local run --rm messaging-migrate
 ```
 
-Si usás búsqueda de mensajes, después de desplegar esa versión indexá el historial
-con `docker compose --env-file .env.local exec messaging node dist/jobs/backfill-search.js`.
+El servicio `messaging-search-backfill` indexa automáticamente el historial tras
+la migración, tanto en local como en producción. Guarda la finalización en
+Cassandra (`message_search_jobs`): los siguientes arranques omiten el trabajo.
+Si falla, reintenta hasta tres veces y solo registra la finalización al terminar.
+La API no espera al backfill; los mensajes históricos van apareciendo en las
+búsquedas mientras se indexan. Los mensajes nuevos y editados se indexan al guardar.
+
+Después de actualizar estos repositorios, usar `up -d --build` para incluir el
+nuevo job en la imagen. No requiere nuevas variables de entorno. `Exited (0)`
+es el estado esperado del contenedor al completar o saltear el backfill.
+
+Para ver su resultado:
+
+```bash
+docker compose --env-file .env.local logs messaging-search-backfill
+```
+
+Para forzar una nueva indexación, por ejemplo después de importar mensajes antiguos:
+
+```bash
+docker compose --env-file .env.local run --rm messaging-search-backfill node dist/jobs/backfill-search.js
+```
+
+En producción, reemplazar `--env-file .env.local` por `-f docker-compose.prod.yml`.
+El control usa la base de datos, por lo que restaurar o importar historial después
+del primer backfill requiere la ejecución manual. Si dos despliegues apuntan a la
+misma base y arrancan a la vez, pueden indexar simultáneamente; las escrituras son
+idempotentes.
 
 ### Frontend
 
