@@ -1,0 +1,23 @@
+# Configuracion del SFU LOCAL (LiveKit en Docker). En la nube no se usa este archivo:
+# se usa LiveKit Cloud
+
+port: 7880            # API HTTP + señalizacion WebSocket (la usan voice y los clientes)
+
+rtc:
+  tcp_port: 7881      # fallback ICE/TCP cuando UDP esta bloqueado (redes corporativas, hotspots)
+  udp_port: 7882      # UN solo puerto UDP para todo el audio: evita publicar un rango enorme
+  use_external_ip: false
+  # La IP que LiveKit anuncia a los clientes NO se escribe aca: sale de NODE_IP (compose).
+  # Navegador en la misma maquina: 127.0.0.1. Celular fisico en la LAN: la IP LAN de la PC.
+
+room:
+  # Solo para pruebas automaticas (e2e simula el mute desde el servidor). Desactivar en produccion.
+  enable_remote_unmute: false
+
+# LiveKit avisa a discordia-voice cada vez que alguien entra o sale de una sala.
+# Es la UNICA fuente confiable de "se conecto / se desconecto" (cubre cierre de pestaña
+# y caida de red, donde el cliente nunca llega a llamar a /leave).
+webhook:
+  api_key: discordia
+  urls:
+    - http://voice:4040/voice/webhooks/livekit
