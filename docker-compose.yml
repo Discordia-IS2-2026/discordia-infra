@@ -256,6 +256,10 @@ services:
       RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
       RABBITMQ_SERVERS_EXCHANGE: discordia.servers
       REDIS_URL: redis://redis:6379
+      # Web Push: opcionales (vacías = push deshabilitado). Valores en .env.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     ports:
       - "4040:4040"
     depends_on:
