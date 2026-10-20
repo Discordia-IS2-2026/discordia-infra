@@ -43,7 +43,7 @@ services:
 
   rabbitmq:
     build: ./rabbitmq
-    hostname: rabbitmq
+    hostname: ${RABBITMQ_NODE_HOSTNAME:-rabbitmq}
     # Volumen NOMBRADO. Sin esto Docker crea uno anonimo que sobrevive a "docker compose down"
     # y, si cambio la imagen/usuario, deja un .erlang.cookie ilegible: RabbitMQ no arranca
     # ("eacces") y todo lo que depende de el (messaging, servers, voice) queda esperando.
@@ -313,6 +313,10 @@ services:
       RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
       RABBITMQ_SERVERS_EXCHANGE: discordia.servers
       REDIS_URL: redis://redis:6379
+      # Web Push: opcionales; se configuran en .env.local.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4040:4040"
     depends_on:

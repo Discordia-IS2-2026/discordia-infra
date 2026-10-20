@@ -88,6 +88,13 @@ Las bases de datos y las consolas administrativas permanecen en localhost.
 Ajustar también las URLs públicas de MinIO, los orígenes de CORS si el navegador
 usa una dirección LAN, y las variables de LiveKit si se activa voz.
 
+### Web Push opcional
+
+Los dos Compose pasan `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT`
+a Notifications. Generar el par con `npx web-push generate-vapid-keys` y completar
+las tres variables en `.env.local` para desarrollo o `.env` para producción.
+Si faltan, el resto de las notificaciones funciona con push deshabilitado.
+
 ### Voz opcional
 
 El stack arranca sin `voice` ni `livekit`. Para activarlos, establecer
@@ -111,6 +118,42 @@ docker compose --env-file .env.local --profile voice stop voice livekit
 
 ## Producción
 
-Usar `.env.example` como referencia para el `.env` de producción y ejecutar
-`docker compose -f docker-compose.prod.yml up -d --build`. Este archivo usa
-Caddy y los dominios públicos. Su configuración no depende de `.env.local`.
+`.env.example` y `.env.prod.example` contienen la misma configuración de producción,
+compatible con `docker-compose.prod.yml` y Caddy. Copiar una de ellas a `.env`,
+completar los valores `CHANGE_ME` y los dominios públicos. El Compose carga ese
+`.env` tanto para interpolar variables como para los servicios que usan `env_file`.
+Su configuración no depende de `.env.local`.
+
+```bash
+cp .env.prod.example .env
+docker compose -f docker-compose.prod.yml config --quiet
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml ps
+```
+
+Para activar voz con LiveKit Cloud, completar las cuatro variables `LIVEKIT_*`
+y establecer `COMPOSE_PROFILES=voice` en `.env`, o agregar `--profile voice` al
+comando de Compose. Configurar en LiveKit Cloud el webhook
+`https://<API_DOMAIN>/voice/webhooks/livekit`.
+
+### Actualizar una base Cassandra existente
+
+Antes de levantar la versión nueva de Messaging, comprobar las columnas de
+mensajes:
+
+```bash
+docker compose -f docker-compose.prod.yml exec -T cassandra cqlsh -e "SELECT column_name, type FROM system_schema.columns WHERE keyspace_name = 'discordia_messaging' AND table_name = 'messages_by_channel';"
+```
+
+Ejecutar **solo los ALTER de las columnas que falten**, una vez por base:
+
+```bash
+docker compose -f docker-compose.prod.yml exec -T cassandra cqlsh -e "ALTER TABLE discordia_messaging.messages_by_channel ADD mentions set<uuid>;"
+docker compose -f docker-compose.prod.yml exec -T cassandra cqlsh -e "ALTER TABLE discordia_messaging.messages_by_channel ADD mentioned_roles set<uuid>;"
+docker compose -f docker-compose.prod.yml exec -T cassandra cqlsh -e "ALTER TABLE discordia_messaging.messages_by_channel ADD mentions_everyone boolean;"
+```
+
+`messaging-migrate` crea las tablas nuevas de búsqueda, pero `CREATE TABLE IF NOT
+EXISTS` no agrega columnas a tablas existentes. El backfill del historial se
+ejecuta después de esa migración. Las migraciones de PostgreSQL de Servers y
+Notifications también se ejecutan antes de sus respectivos servicios.
