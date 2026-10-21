@@ -126,34 +126,87 @@ Su configuración no depende de `.env.local`.
 
 ```bash
 cp .env.prod.example .env
-docker compose -f docker-compose.prod.yml config --quiet
-docker compose -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.prod.yml ps
+scripts/deploy.sh --check
+scripts/deploy.sh
 ```
+
+Para desplegar, usar siempre `scripts/deploy.sh` (ver "Deploy"), no
+`docker compose up` a mano.
 
 Para activar voz con LiveKit Cloud, completar las cuatro variables `LIVEKIT_*`
 y establecer `COMPOSE_PROFILES=voice` en `.env`, o agregar `--profile voice` al
 comando de Compose. Configurar en LiveKit Cloud el webhook
 `https://<API_DOMAIN>/voice/webhooks/livekit`.
 
-### Actualizar una base Cassandra existente
+## Deploy
 
-Antes de levantar la versión nueva de Messaging, comprobar las columnas de
-mensajes:
-
-```bash
-docker compose -f docker-compose.prod.yml exec -T cassandra cqlsh -e "SELECT column_name, type FROM system_schema.columns WHERE keyspace_name = 'discordia_messaging' AND table_name = 'messages_by_channel';"
-```
-
-Ejecutar **solo los ALTER de las columnas que falten**, una vez por base:
+En el servidor (EC2), todos los repos son carpetas hermanas en `~/discordia/` y el
+deploy se hace **siempre** con el script, desde `discordia-infra`:
 
 ```bash
-docker compose -f docker-compose.prod.yml exec -T cassandra cqlsh -e "ALTER TABLE discordia_messaging.messages_by_channel ADD mentions set<uuid>;"
-docker compose -f docker-compose.prod.yml exec -T cassandra cqlsh -e "ALTER TABLE discordia_messaging.messages_by_channel ADD mentioned_roles set<uuid>;"
-docker compose -f docker-compose.prod.yml exec -T cassandra cqlsh -e "ALTER TABLE discordia_messaging.messages_by_channel ADD mentions_everyone boolean;"
+cd ~/discordia/discordia-infra
+git pull --ff-only            # solo la primera vez que llega el script
+scripts/deploy.sh             # deploy completo
+scripts/deploy.sh --check     # solo verificar, sin pull ni contenedores
+scripts/deploy.sh --timeout 900
 ```
 
-`messaging-migrate` crea las tablas nuevas de búsqueda, pero `CREATE TABLE IF NOT
-EXISTS` no agrega columnas a tablas existentes. El backfill del historial se
-ejecuta después de esa migración. Las migraciones de PostgreSQL de Servers y
-Notifications también se ejecutan antes de sus respectivos servicios.
+Hacer `git pull` de los repos sin rebuildear deja corriendo código viejo y sin
+migraciones. El script evita ese estado:
+
+1. **Repos** ([`deploy/branches.conf`](deploy/branches.conf): repo, rama y servicios del
+   compose que se buildean desde él). Cada repo tiene que estar en su rama y sin
+   cambios locales; después `git fetch` + `git pull --ff-only`. Si algo falla,
+   aborta **antes de tocar contenedores**. Los repos sin servicios (`-`: web y
+   backoffice, en Cloudflare Pages) también se verifican y actualizan, pero no se
+   despliegan desde acá. Si el pull trae un `deploy.sh` nuevo, se ejecuta ese.
+2. **Configuración.** Aborta si `.env` tiene `CHANGE_ME`. Avisa de variables que el
+   compose usa sin valor por defecto y están vacías, y lista las opcionales vacías
+   (por ejemplo VAPID, push deshabilitado). Valida `docker compose config`.
+   Verifica que messaging aplique sus migraciones al arrancar.
+3. **Build y up:** `docker compose -f docker-compose.prod.yml up -d --build --remove-orphans`.
+   Cada imagen guarda el commit en el label `org.opencontainers.image.revision`
+   (el script exporta `GIT_SHA_<REPO>`).
+4. **Salud.** Espera a que todos los servicios estén healthy y que los jobs
+   (`*-migrate`, backfill) terminen con 0. Timeout: `--timeout` o
+   `DEPLOY_HEALTH_TIMEOUT` (600 s por defecto). Si alguno no llega, muestra sus
+   últimos logs (`DEPLOY_LOG_LINES`, 80 por defecto) y sale con error, sin bajar nada.
+5. **Commits.** Compara el label de cada contenedor con el HEAD de su repo y avisa
+   si no coinciden.
+6. **Resumen:** repo, rama, commit desplegado y servicios.
+
+Nunca usa `down -v` ni borra volúmenes. Si un deploy falla, los contenedores quedan
+como estaban: corregir y volver a correr el script.
+
+Para ver qué commit corre cada servicio:
+
+```bash
+docker inspect -f '{{.Name}} {{index .Config.Labels "org.opencontainers.image.revision"}}' $(docker compose -f docker-compose.prod.yml ps -q)
+```
+
+Para cambiar qué rama se despliega de un repo (por ejemplo voice), editar
+`deploy/branches.conf`. Para un repo o servicio nuevo, agregarlo ahí y en el compose.
+
+### Migraciones
+
+Cada servicio con base aplica sus migraciones antes de atender tráfico:
+
+| Servicio | Base | Cómo |
+| --- | --- | --- |
+| users | PostgreSQL (`discordia`) | `alembic upgrade head` en su `entrypoint.sh` |
+| servers | PostgreSQL (`discordia_servers`) | job `servers-migrate` (`prisma migrate deploy`) antes de `servers` |
+| notifications | PostgreSQL (`discordia_notifications`) | job `notifications-migrate` (crea la base + `prisma migrate deploy`) |
+| messaging | Cassandra | el propio servicio al arrancar: `db/schema.cql` + `db/migrations/` (ver `db/README.md` de messaging) |
+
+En producción ya no existe `messaging-migrate`: messaging crea el keyspace, aplica
+el schema y las migraciones pendientes (por ejemplo, las columnas de menciones) y
+las registra en `schema_migrations`. Ya no hace falta correr `ALTER TABLE` a mano.
+Requiere la versión de messaging con ese runner (`feat/cassandra-migrations`);
+`deploy.sh` no despliega sin ella. El Compose local (`docker-compose.yml`) todavía
+usa `messaging-migrate`.
+
+### Token entre servicios
+
+`INTERNAL_SERVICE_TOKEN` queda **vacío** por ahora. Si se define, servers exige
+`x-internal-token` en `/internal/*`, y messaging todavía no lo manda al verificar
+membresía ni al resolver menciones, así que enviar mensajes fallaría con 401.
