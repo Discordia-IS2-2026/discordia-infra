@@ -56,7 +56,10 @@ services:
       retries: 10
 
   rabbitmq:
-    build: ./rabbitmq
+    build:
+      context: ./rabbitmq
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_INFRA:-unknown}
     restart: unless-stopped
     hostname: ${RABBITMQ_NODE_HOSTNAME:-rabbitmq}
     environment:
@@ -101,7 +104,10 @@ services:
       retries: 10
 
   users:
-    build: ../discordia-users
+    build:
+      context: ../discordia-users
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_USERS:-unknown}
     restart: unless-stopped
     env_file:
       - .env
@@ -158,7 +164,10 @@ services:
       start_period: 30s
 
   media:
-    build: ../discordia-media
+    build:
+      context: ../discordia-media
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_MEDIA:-unknown}
     restart: unless-stopped
     environment:
       STORAGE_ENDPOINT: http://minio:9000
@@ -191,6 +200,8 @@ services:
     build:
       context: ../discordia-servers
       target: build
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_SERVERS:-unknown}
     environment:
       DATABASE_URL: ${SERVERS_DATABASE_URL}
     command:
@@ -206,7 +217,10 @@ services:
     restart: "no"
 
   servers:
-    build: ../discordia-servers
+    build:
+      context: ../discordia-servers
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_SERVERS:-unknown}
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -221,6 +235,8 @@ services:
 
       REDIS_URL: redis://redis:6379
       PORT: "4020"
+      # Si se define, /internal/* exige x-internal-token (ver .env.example).
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
     expose:
       - "4020"
       - "4022"
@@ -249,25 +265,11 @@ services:
       retries: 12
       start_period: 10s
 
-  messaging-migrate:
-    image: cassandra:4.1
-    volumes:
-      - ../discordia-messaging/db:/db:ro
-    command:
-      - cqlsh
-      - cassandra
-      - "9042"
-      - -f
-      - /db/schema.cql
-    networks:
-      - discordia
-    depends_on:
-      cassandra:
-        condition: service_healthy
-    restart: "no"
-
   messaging-search-backfill:
-    build: ../discordia-messaging
+    build:
+      context: ../discordia-messaging
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_MESSAGING:-unknown}
     command: ["node", "dist/jobs/backfill-search.js", "--once"]
     environment:
       NODE_ENV: production
@@ -279,14 +281,17 @@ services:
     networks:
       - discordia
     depends_on:
-      cassandra:
+      # messaging crea el schema y aplica sus migraciones al arrancar: el backfill
+      # espera a que esté healthy (antes esperaba a messaging-migrate).
+      messaging:
         condition: service_healthy
-      messaging-migrate:
-        condition: service_completed_successfully
     restart: "on-failure:3"
 
   messaging:
-    build: ../discordia-messaging
+    build:
+      context: ../discordia-messaging
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_MESSAGING:-unknown}
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -303,6 +308,7 @@ services:
 
       JWT_SECRET: ${JWT_SECRET}
       SKIP_MEMBERSHIP_CHECK: "false"
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
 
       PORT: "4030"
       HEALTH_PORT: "4031"
@@ -318,8 +324,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      messaging-migrate:
-        condition: service_completed_successfully
     healthcheck:
       test:
         - CMD
@@ -332,11 +336,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
-      start_period: 30s
+      # Incluye aplicar el schema y las migraciones de Cassandra (db/README.md de messaging).
+      start_period: 60s
   notifications-migrate:
     build:
       context: ../discordia-notifications
       target: build
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_NOTIFICATIONS:-unknown}
     environment:
       DATABASE_URL: ${NOTIFICATIONS_DATABASE_URL}
     command:
@@ -351,7 +358,10 @@ services:
     restart: "no"
 
   notifications:
-    build: ../discordia-notifications
+    build:
+      context: ../discordia-notifications
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_NOTIFICATIONS:-unknown}
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -397,7 +407,10 @@ services:
       start_period: 10s
   voice:
     profiles: ["voice"]
-    build: ../discordia-voice
+    build:
+      context: ../discordia-voice
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_VOICE:-unknown}
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -414,6 +427,7 @@ services:
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
 
       LIVEKIT_TOKEN_TTL_SECONDS: "300"
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       LIVEKIT_EMPTY_TIMEOUT_SECONDS: "60"
     expose:
       - "4040"
@@ -440,7 +454,10 @@ services:
       retries: 12
       start_period: 15s
   gateway:
-    build: ../discordia-gateway
+    build:
+      context: ../discordia-gateway
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_GATEWAY:-unknown}
     restart: unless-stopped
     env_file:
       - .env
@@ -460,10 +477,12 @@ services:
       VOICE_SERVICE_URL: http://voice:4040
 
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
 
-      LIVEKIT_URL: ${LIVEKIT_URL}
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      # Solo con el perfil voice (vacías = sin voz).
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
     expose:
       - "3000"
     networks:
