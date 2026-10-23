@@ -1,0 +1,212 @@
+# Discordia Infra
+
+## Desarrollo local
+
+Clonar los repositorios como carpetas hermanas de `discordia-infra`:
+`discordia-gateway`, `discordia-users`, `discordia-media`, `discordia-servers`,
+`discordia-messaging` y `discordia-notifications`. Para activar voz también se
+necesita `discordia-voice`.
+
+Desde `discordia-infra`:
+
+```bash
+cp .env.local.example .env.local
+docker compose --env-file .env.local config --quiet
+docker compose --env-file .env.local up -d --build
+docker compose --env-file .env.local ps
+```
+
+En PowerShell, el primer comando también se puede escribir
+`Copy-Item .env.local.example .env.local`. Completá las credenciales SMTP solo si
+necesitás probar el envío de correos. El resto del stack puede arrancar sin ellas.
+
+El proyecto se llama `discordia-local` y tiene volúmenes propios. Los datos de
+una instalación anterior con otro nombre de proyecto permanecen en sus volúmenes;
+no se migran automáticamente ni se borran. PostgreSQL usa las credenciales de
+desarrollo `discordia` / `discordia`; RabbitMQ usa `guest` / `guest`.
+
+El Compose local configura endpoints de localhost y no usa Caddy ni requiere
+dominios o certificados. Los puertos se publican en `127.0.0.1` por defecto:
+
+| Servicio | URL |
+| --- | --- |
+| Gateway y API | http://localhost:3000 |
+| Users | http://localhost:8000 |
+| Media | http://localhost:8001 |
+| Servers | http://localhost:4020 |
+| Messaging / Socket.IO | http://localhost:4030 |
+| Notifications | http://localhost:4040 |
+| RabbitMQ Web STOMP | ws://localhost:15674/ws |
+| RabbitMQ Management | http://localhost:15672 |
+| MinIO / consola | http://localhost:9000 / http://localhost:9001 |
+
+Las migraciones se ejecutan antes de los servicios que las necesitan. Si se
+actualiza el esquema de Cassandra, volver a ejecutar `messaging-migrate`:
+
+```bash
+docker compose --env-file .env.local run --rm messaging-migrate
+```
+
+El servicio `messaging-search-backfill` indexa automáticamente el historial tras
+la migración, tanto en local como en producción. Guarda la finalización en
+Cassandra (`message_search_jobs`): los siguientes arranques omiten el trabajo.
+Si falla, reintenta hasta tres veces y solo registra la finalización al terminar.
+La API no espera al backfill; los mensajes históricos van apareciendo en las
+búsquedas mientras se indexan. Los mensajes nuevos y editados se indexan al guardar.
+
+Después de actualizar estos repositorios, usar `up -d --build` para incluir el
+nuevo job en la imagen. No requiere nuevas variables de entorno. `Exited (0)`
+es el estado esperado del contenedor al completar o saltear el backfill.
+
+Para ver su resultado:
+
+```bash
+docker compose --env-file .env.local logs messaging-search-backfill
+```
+
+Para forzar una nueva indexación, por ejemplo después de importar mensajes antiguos:
+
+```bash
+docker compose --env-file .env.local run --rm messaging-search-backfill node dist/jobs/backfill-search.js
+```
+
+En producción, reemplazar `--env-file .env.local` por `-f docker-compose.prod.yml`.
+El control usa la base de datos, por lo que restaurar o importar historial después
+del primer backfill requiere la ejecución manual. Si dos despliegues apuntan a la
+misma base y arrancan a la vez, pueden indexar simultáneamente; las escrituras son
+idempotentes.
+
+### Frontend
+
+Desde `discordia-web`, usar `.env.example` como referencia para su `.env` y
+ejecutar `npm install` y `npm run dev`. La API debe apuntar a
+`http://localhost:3000`; RabbitMQ Web STOMP a `ws://localhost:15674/ws`.
+Mobile utiliza `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_MESSAGING_URL` y
+`EXPO_PUBLIC_RABBITMQ_WS_URL`. Para un celular físico, usar la IP LAN de la PC
+en lugar de localhost y configurar `LOCAL_BIND_ADDRESS=0.0.0.0` en `.env.local`.
+Las bases de datos y las consolas administrativas permanecen en localhost.
+Ajustar también las URLs públicas de MinIO, los orígenes de CORS si el navegador
+usa una dirección LAN, y las variables de LiveKit si se activa voz.
+
+### Web Push opcional
+
+Los dos Compose pasan `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT`
+a Notifications. Generar el par con `npx web-push generate-vapid-keys` y completar
+las tres variables en `.env.local` para desarrollo o `.env` para producción.
+Si faltan, el resto de las notificaciones funciona con push deshabilitado.
+
+### Voz opcional
+
+El stack arranca sin `voice` ni `livekit`. Para activarlos, establecer
+`COMPOSE_PROFILES=voice` en `.env.local` o ejecutar:
+
+```bash
+docker compose --env-file .env.local --profile voice up -d --build
+```
+
+Esto usa LiveKit local, con su API en `ws://localhost:7880`. Voice conserva el
+puerto interno 4040 y se publica en http://localhost:4041; Notifications usa el
+4040 del host. El webhook local va directamente de LiveKit a Voice, según
+`livekit/livekit.yaml`. Para probar desde un celular, configurar también
+`LIVEKIT_NODE_IP` y `LIVEKIT_PUBLIC_URL` con la IP LAN de la PC.
+
+Desactivar un perfil no detiene contenedores existentes. Para detener voz:
+
+```bash
+docker compose --env-file .env.local --profile voice stop voice livekit
+```
+
+## Producción
+
+`.env.example` y `.env.prod.example` contienen la misma configuración de producción,
+compatible con `docker-compose.prod.yml` y Caddy. Copiar una de ellas a `.env`,
+completar los valores `CHANGE_ME` y los dominios públicos. El Compose carga ese
+`.env` tanto para interpolar variables como para los servicios que usan `env_file`.
+Su configuración no depende de `.env.local`.
+
+```bash
+cp .env.prod.example .env
+scripts/deploy.sh --check
+scripts/deploy.sh
+```
+
+Para desplegar, usar siempre `scripts/deploy.sh` (ver "Deploy"), no
+`docker compose up` a mano.
+
+Para activar voz con LiveKit Cloud, completar las cuatro variables `LIVEKIT_*`
+y establecer `COMPOSE_PROFILES=voice` en `.env`, o agregar `--profile voice` al
+comando de Compose. Configurar en LiveKit Cloud el webhook
+`https://<API_DOMAIN>/voice/webhooks/livekit`.
+
+## Deploy
+
+En el servidor (EC2), todos los repos son carpetas hermanas en `~/discordia/` y el
+deploy se hace **siempre** con el script, desde `discordia-infra`:
+
+```bash
+cd ~/discordia/discordia-infra
+git pull --ff-only            # solo la primera vez que llega el script
+scripts/deploy.sh             # deploy completo
+scripts/deploy.sh --check     # solo verificar, sin pull ni contenedores
+scripts/deploy.sh --timeout 900
+```
+
+Hacer `git pull` de los repos sin rebuildear deja corriendo código viejo y sin
+migraciones. El script evita ese estado:
+
+1. **Repos** ([`deploy/branches.conf`](deploy/branches.conf): repo, rama y servicios del
+   compose que se buildean desde él). Cada repo tiene que estar en su rama y sin
+   cambios locales; después `git fetch` + `git pull --ff-only`. Si algo falla,
+   aborta **antes de tocar contenedores**. Los repos sin servicios (`-`: web y
+   backoffice, en Cloudflare Pages) también se verifican y actualizan, pero no se
+   despliegan desde acá. Si el pull trae un `deploy.sh` nuevo, se ejecuta ese.
+2. **Configuración.** Aborta si `.env` tiene `CHANGE_ME`. Avisa de variables que el
+   compose usa sin valor por defecto y están vacías, y lista las opcionales vacías
+   (por ejemplo VAPID, push deshabilitado). Valida `docker compose config`.
+   Verifica que messaging aplique sus migraciones al arrancar.
+3. **Build y up:** `docker compose -f docker-compose.prod.yml up -d --build --remove-orphans`.
+   Cada imagen guarda el commit en el label `org.opencontainers.image.revision`
+   (el script exporta `GIT_SHA_<REPO>`).
+4. **Salud.** Espera a que todos los servicios estén healthy y que los jobs
+   (`*-migrate`, backfill) terminen con 0. Timeout: `--timeout` o
+   `DEPLOY_HEALTH_TIMEOUT` (600 s por defecto). Si alguno no llega, muestra sus
+   últimos logs (`DEPLOY_LOG_LINES`, 80 por defecto) y sale con error, sin bajar nada.
+5. **Commits.** Compara el label de cada contenedor con el HEAD de su repo y avisa
+   si no coinciden.
+6. **Resumen:** repo, rama, commit desplegado y servicios.
+
+Nunca usa `down -v` ni borra volúmenes. Si un deploy falla, los contenedores quedan
+como estaban: corregir y volver a correr el script.
+
+Para ver qué commit corre cada servicio:
+
+```bash
+docker inspect -f '{{.Name}} {{index .Config.Labels "org.opencontainers.image.revision"}}' $(docker compose -f docker-compose.prod.yml ps -q)
+```
+
+Para cambiar qué rama se despliega de un repo (por ejemplo voice), editar
+`deploy/branches.conf`. Para un repo o servicio nuevo, agregarlo ahí y en el compose.
+
+### Migraciones
+
+Cada servicio con base aplica sus migraciones antes de atender tráfico:
+
+| Servicio | Base | Cómo |
+| --- | --- | --- |
+| users | PostgreSQL (`discordia`) | `alembic upgrade head` en su `entrypoint.sh` |
+| servers | PostgreSQL (`discordia_servers`) | job `servers-migrate` (`prisma migrate deploy`) antes de `servers` |
+| notifications | PostgreSQL (`discordia_notifications`) | job `notifications-migrate` (crea la base + `prisma migrate deploy`) |
+| messaging | Cassandra | el propio servicio al arrancar: `db/schema.cql` + `db/migrations/` (ver `db/README.md` de messaging) |
+
+En producción ya no existe `messaging-migrate`: messaging crea el keyspace, aplica
+el schema y las migraciones pendientes (por ejemplo, las columnas de menciones) y
+las registra en `schema_migrations`. Ya no hace falta correr `ALTER TABLE` a mano.
+Requiere la versión de messaging con ese runner (`feat/cassandra-migrations`);
+`deploy.sh` no despliega sin ella. El Compose local (`docker-compose.yml`) todavía
+usa `messaging-migrate`.
+
+### Token entre servicios
+
+`INTERNAL_SERVICE_TOKEN` queda **vacío** por ahora. Si se define, servers exige
+`x-internal-token` en `/internal/*`, y messaging todavía no lo manda al verificar
+membresía ni al resolver menciones, así que enviar mensajes fallaría con 401.

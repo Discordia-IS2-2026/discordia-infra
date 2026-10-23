@@ -1,0 +1,546 @@
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - discordia
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  cassandra:
+    image: cassandra:4.1
+    restart: unless-stopped
+    volumes:
+      - cassandra_data:/var/lib/cassandra
+    networks:
+      - discordia
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - cqlsh -e 'DESCRIBE CLUSTER'
+      interval: 15s
+      timeout: 10s
+      retries: 15
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+    volumes:
+      - redis_data:/data
+    networks:
+      - discordia
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    build:
+      context: ./rabbitmq
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_INFRA:-unknown}
+    restart: unless-stopped
+    hostname: ${RABBITMQ_NODE_HOSTNAME:-rabbitmq}
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - discordia
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          rabbitmq-diagnostics -q ping &&
+          bash -ec 'exec 3<>/dev/tcp/127.0.0.1/5672;
+          exec 4<>/dev/tcp/127.0.0.1/15674'
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  minio:
+    image: coollabsio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${CORS_ALLOWED_ORIGINS}
+    volumes:
+      - minio_data:/data
+    networks:
+      - discordia
+    healthcheck:
+      test:
+        - CMD
+        - mc
+        - ready
+        - local
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  users:
+    build:
+      context: ../discordia-users
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_USERS:-unknown}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      LOG_LEVEL: info
+      ENVIRONMENT: production
+
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+      REFRESH_TOKEN_EXPIRE_DAYS: "7"
+      PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: "60"
+
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+
+      HOST: 0.0.0.0
+      PORT: "8000"
+
+      REDIS_URL: redis://redis:6379
+
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL}
+
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL}
+      TEST_POSTGRES_DB: discordia_users_test
+    expose:
+      - "8000"
+    networks:
+      - discordia
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import urllib.request;
+          urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=4)
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      # El entrypoint corre las migraciones de Alembic antes de levantar uvicorn.
+      start_period: 30s
+
+  media:
+    build:
+      context: ../discordia-media
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_MEDIA:-unknown}
+    restart: unless-stopped
+    environment:
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT}
+      STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER}
+      STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      STORAGE_BUCKET: ${STORAGE_BUCKET}
+      STORAGE_PUBLIC_BASE_URL: ${STORAGE_PUBLIC_BASE_URL}
+    expose:
+      - "8001"
+    networks:
+      - discordia
+    depends_on:
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import urllib.request;
+          urllib.request.urlopen('http://127.0.0.1:8001/readyz', timeout=4)
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  servers-migrate:
+    build:
+      context: ../discordia-servers
+      target: build
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_SERVERS:-unknown}
+    environment:
+      DATABASE_URL: ${SERVERS_DATABASE_URL}
+    command:
+      - npx
+      - prisma
+      - migrate
+      - deploy
+    networks:
+      - discordia
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  servers:
+    build:
+      context: ../discordia-servers
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_SERVERS:-unknown}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      JWT_SECRET: ${JWT_SECRET}
+      LOG_LEVEL: info
+
+      DATABASE_URL: ${SERVERS_DATABASE_URL}
+
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      RABBITMQ_MANAGEMENT_URL: http://rabbitmq:15672
+      RABBITMQ_AUTH_PORT: "4022"
+
+      REDIS_URL: redis://redis:6379
+      PORT: "4020"
+      # Si se define, /internal/* exige x-internal-token (ver .env.example).
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+    expose:
+      - "4020"
+      - "4022"
+    networks:
+      - discordia
+    depends_on:
+      postgres:
+        condition: service_healthy
+      servers-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:4020/readyz')
+          .then(r => process.exit(r.ok ? 0 : 1))
+          .catch(() => process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  messaging-search-backfill:
+    build:
+      context: ../discordia-messaging
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_MESSAGING:-unknown}
+    command: ["node", "dist/jobs/backfill-search.js", "--once"]
+    environment:
+      NODE_ENV: production
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: "9042"
+      CASSANDRA_KEYSPACE: discordia_messaging
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
+      JWT_SECRET: ${JWT_SECRET}
+    networks:
+      - discordia
+    depends_on:
+      # messaging crea el schema y aplica sus migraciones al arrancar: el backfill
+      # espera a que esté healthy (antes esperaba a messaging-migrate).
+      messaging:
+        condition: service_healthy
+    restart: "on-failure:3"
+
+  messaging:
+    build:
+      context: ../discordia-messaging
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_MESSAGING:-unknown}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: "9042"
+      CASSANDRA_KEYSPACE: discordia_messaging
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
+
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      REDIS_URL: redis://redis:6379
+      SERVERS_SERVICE_URL: http://servers:4020
+      USERS_SERVICE_URL: http://users:8000
+
+      JWT_SECRET: ${JWT_SECRET}
+      SKIP_MEMBERSHIP_CHECK: "false"
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+
+      PORT: "4030"
+      HEALTH_PORT: "4031"
+    expose:
+      - "4030"
+      - "4031"
+    networks:
+      - discordia
+    depends_on:
+      cassandra:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:4031/readyz')
+          .then(r => process.exit(r.ok ? 0 : 1))
+          .catch(() => process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      # Incluye aplicar el schema y las migraciones de Cassandra (db/README.md de messaging).
+      start_period: 60s
+  notifications-migrate:
+    build:
+      context: ../discordia-notifications
+      target: build
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_NOTIFICATIONS:-unknown}
+    environment:
+      DATABASE_URL: ${NOTIFICATIONS_DATABASE_URL}
+    command:
+      - sh
+      - -c
+      - node scripts/ensure-database.mjs && npx prisma migrate deploy
+    networks:
+      - discordia
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  notifications:
+    build:
+      context: ../discordia-notifications
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_NOTIFICATIONS:-unknown}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      PORT: "4040"
+
+      JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: ${NOTIFICATIONS_DATABASE_URL}
+
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
+      RABBITMQ_SERVERS_EXCHANGE: discordia.servers
+
+      REDIS_URL: redis://redis:6379
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+    expose:
+      - "4040"
+    networks:
+      - discordia
+    depends_on:
+      postgres:
+        condition: service_healthy
+      notifications-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:4040/readyz')
+          .then(r => process.exit(r.ok ? 0 : 1))
+          .catch(() => process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+  voice:
+    profiles: ["voice"]
+    build:
+      context: ../discordia-voice
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_VOICE:-unknown}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "4040"
+
+      JWT_SECRET: ${JWT_SECRET}
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      SERVERS_SERVICE_URL: http://servers:4020
+      USERS_SERVICE_URL: http://users:8000
+      LIVEKIT_API_URL: ${LIVEKIT_API_URL:-}
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+
+      LIVEKIT_TOKEN_TTL_SECONDS: "300"
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      LIVEKIT_EMPTY_TIMEOUT_SECONDS: "60"
+    expose:
+      - "4040"
+    networks:
+      - discordia
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      servers:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:4040/readyz')
+          .then(r => process.exit(r.ok ? 0 : 1))
+          .catch(() => process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+  gateway:
+    build:
+      context: ../discordia-gateway
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_GATEWAY:-unknown}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      TRUST_PROXY: "1"
+
+      JWT_SECRET: ${JWT_SECRET}
+      REDIS_URL: redis://redis:6379
+
+      USERS_SERVICE_URL: http://users:8000
+      MEDIA_SERVICE_URL: http://media:8001
+      SERVERS_SERVICE_URL: http://servers:4020
+      MESSAGING_SERVICE_URL: http://messaging:4030
+      NOTIFICATIONS_SERVICE_URL: http://notifications:4040
+      VOICE_SERVICE_URL: http://voice:4040
+
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+
+      # Solo con el perfil voice (vacías = sin voz).
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+    expose:
+      - "3000"
+    networks:
+      - discordia
+    depends_on:
+      redis:
+        condition: service_healthy
+      users:
+        condition: service_healthy
+      media:
+        condition: service_healthy
+      servers:
+        condition: service_healthy
+      messaging:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:3000/readyz')
+          .then(r => process.exit(r.ok ? 0 : 1))
+          .catch(() => process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      gateway:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - discordia
+
+networks:
+  discordia:
+    driver: bridge
+
+volumes:
+  pg_data:
+  cassandra_data:
+  redis_data:
+  rabbitmq_data:
+  minio_data:
+  caddy_data:
+  caddy_config:
