@@ -348,6 +348,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       REDIS_URL: redis://redis:6379
+      # CA2: segundos sin actividad antes de pasar a ausente (milisegundos en el servicio).
+      PRESENCE_IDLE_TIMEOUT_MS: ${PRESENCE_IDLE_TIMEOUT_MS:-300000}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4050:4050"
     depends_on:
