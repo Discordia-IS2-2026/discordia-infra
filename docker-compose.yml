@@ -97,6 +97,8 @@ services:
       NOTIFICATIONS_SERVICE_URL: http://notifications:4040
       # Voz: el gateway rutea /voice (REST) y /voice-socket (WebSocket de presencia).
       VOICE_SERVICE_URL: http://voice:4040
+      # Presencia de usuario: el gateway rutea /presence-socket (WebSocket).
+      PRESENCE_SERVICE_URL: http://presence:4050
       CORS_ALLOWED_ORIGINS: ${LOCAL_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:3000:3000"
@@ -112,6 +114,8 @@ services:
       messaging:
         condition: service_healthy
       notifications:
+        condition: service_healthy
+      presence:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
@@ -330,6 +334,27 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4040/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  presence:
+    build: ../discordia-presence
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      PORT: "4050"
+      JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4050:4050"
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4050/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 12
