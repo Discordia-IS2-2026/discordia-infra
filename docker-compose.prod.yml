@@ -371,6 +371,10 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       DATABASE_URL: ${NOTIFICATIONS_DATABASE_URL}
 
+      # Quién puede ver un canal antes de notificar (ADR-0005 de notifications).
+      SERVERS_SERVICE_URL: http://servers:4020
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
       RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
       RABBITMQ_SERVERS_EXCHANGE: discordia.servers

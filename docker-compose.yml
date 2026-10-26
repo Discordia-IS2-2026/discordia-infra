@@ -307,6 +307,8 @@ services:
       LOG_LEVEL: info
       PORT: "4040"
       JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
+      # Quién puede ver un canal antes de notificar (ADR-0005 de notifications).
+      SERVERS_SERVICE_URL: http://servers:4020
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       DATABASE_URL: postgresql://discordia:discordia@postgres:5432/discordia_notifications
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
