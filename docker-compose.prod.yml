@@ -140,6 +140,10 @@ services:
 
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL}
       TEST_POSTGRES_DB: discordia_users_test
+
+      # 2FA: obligatoria. Con :? docker compose (y por lo tanto deploy.sh, en su
+      # `compose config`) falla con este mensaje si falta o esta vacia.
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?Falta TOTP_ENCRYPTION_KEY en .env (clave Fernet del 2FA de users; ver .env.prod.example)}
     expose:
       - "8000"
     networks:

@@ -162,7 +162,9 @@ migraciones. El script evita ese estado:
    despliegan desde acá. Si el pull trae un `deploy.sh` nuevo, se ejecuta ese.
 2. **Configuración.** Aborta si `.env` tiene `CHANGE_ME`. Avisa de variables que el
    compose usa sin valor por defecto y están vacías, y lista las opcionales vacías
-   (por ejemplo VAPID, push deshabilitado). Valida `docker compose config`.
+   (por ejemplo VAPID, push deshabilitado). Valida `docker compose config`, que
+   falla (y aborta el deploy) si falta una variable obligatoria marcada con
+   `${VAR:?...}`, como `TOTP_ENCRYPTION_KEY`.
    Verifica que messaging aplique sus migraciones al arrancar.
 3. **Build y up:** `docker compose -f docker-compose.prod.yml up -d --build --remove-orphans`.
    Cada imagen guarda el commit en el label `org.opencontainers.image.revision`
@@ -204,6 +206,25 @@ las registra en `schema_migrations`. Ya no hace falta correr `ALTER TABLE` a man
 Requiere la versión de messaging con ese runner (`feat/cassandra-migrations`);
 `deploy.sh` no despliega sin ella. El Compose local (`docker-compose.yml`) todavía
 usa `messaging-migrate`.
+
+### Verificación en dos pasos (`TOTP_ENCRYPTION_KEY`)
+
+discordia-users cifra el secreto TOTP del 2FA de cada usuario con una clave Fernet,
+`TOTP_ENCRYPTION_KEY`. **Users no arranca sin ella.**
+
+- **Local:** no hay que hacer nada. El compose y `.env.local.example` traen una
+  clave de desarrollo (la misma que el `.env.example` de discordia-users).
+- **Producción:** es **obligatoria**. Generarla una sola vez y cargarla en `.env`:
+
+  ```bash
+  python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+  ```
+
+  Si falta o está vacía, `docker compose config` falla con un mensaje claro y
+  `scripts/deploy.sh` aborta sin tocar contenedores.
+- **No perderla ni cambiarla:** si se pierde, nadie con 2FA activo puede volver a
+  entrar con su app autenticadora (solo con sus códigos de recuperación). Guardar
+  una copia segura fuera del servidor.
 
 ### Token entre servicios
 

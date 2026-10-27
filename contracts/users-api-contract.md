@@ -79,11 +79,70 @@ Inicia sesion con email y contraseña.
       "expires_in": 3600
     }
 
+#### Devuelve - 200 (cuenta con verificacion en dos pasos activa)
+
+Si el usuario tiene el 2FA activo, el login **no** devuelve la sesion: devuelve un
+`mfa_token` para completar el segundo paso con `POST /auth/login/2fa`. Sin 2FA (o con
+una activacion pendiente sin confirmar) la respuesta es la de arriba, igual que antes.
+
+    {
+      "mfa_required": true,
+      "mfa_token": "jwt...",
+      "expires_in": 300
+    }
+
+El cliente distingue los dos casos por la presencia de `mfa_required`.
+
 #### Errores
 
 - `401` : Credenciales invalidas.
+- `403` : Cuenta suspendida.
 
 Se devuelve el mismo error tanto si el email no existe como si la contraseña es incorrecta.
+
+---
+
+### POST `/auth/login/2fa`
+
+Segundo paso del login con 2FA. Es **publica**: no lleva `Authorization` (el
+`mfa_token` viaja en el body).
+
+#### Recibe
+
+    {
+      "mfa_token": "jwt...",
+      "code": "123456"
+    }
+
+`code` es el codigo de 6 digitos de la app autenticadora o un codigo de recuperacion
+(`XXXX-XXXX-XXXX-XXXX`; tambien sin guiones y en minusculas).
+
+#### Devuelve - 200
+
+La sesion, como el login, mas si se uso un codigo de recuperacion:
+
+    {
+      "user": { "id": "uuid", "name": "Ana Perez", "email": "ana@example.com", "role": "user", "created_at": "2026-09-13T20:00:00Z" },
+      "access_token": "jwt...",
+      "refresh_token": "refresh...",
+      "expires_in": 3600,
+      "recovery_code_used": true,
+      "recovery_codes_remaining": 9
+    }
+
+`recovery_code_used` siempre viene. `recovery_codes_remaining` es `null` con un codigo
+TOTP; con un codigo de recuperacion indica cuantos quedan (el cliente recomienda
+regenerarlos).
+
+#### Errores
+
+- `400` `invalid-mfa-code` : Codigo incorrecto, vencido o ya usado. Sin sesion.
+- `401` `mfa-token-invalid` : `mfa_token` invalido, vencido (5 minutos), ya usado, bloqueado tras 5 codigos incorrectos, o la cuenta ya no tiene 2FA. Hay que volver a iniciar sesion.
+- `403` `account-suspended` : Cuenta suspendida.
+- `429` `too-many-attempts` : Demasiados codigos incorrectos para la cuenta (10 cada 15 minutos). Trae `Retry-After`.
+- `503` `temporarily-unavailable` : No se pudo verificar el limite de intentos (falla cerrado).
+
+El gateway ademas limita esta ruta a 10 intentos cada 5 minutos por IP (`429`).
 
 ---
 
@@ -190,6 +249,123 @@ El token utilizado queda invalidado.
 
 - `400` : La contraseña no cumple los requisitos o no coincide con la confirmacion.
 - `410` : El token expiro o ya fue utilizado.
+
+---
+
+## Verificacion en dos pasos (2FA)
+
+TOTP (Google Authenticator, Authy, etc.) con 10 codigos de recuperacion de un solo
+uso. Todos estos endpoints requieren autenticacion mediante JWT:
+
+    Authorization: Bearer <access_token>
+
+Las acciones que vuelven a pedir la contraseña responden `403` (nunca `401`) si es
+incorrecta, para que el cliente no lo confunda con una sesion vencida. Los fallos
+(contraseña o codigo incorrectos) de estos cuatro endpoints comparten un limite por
+cuenta: 10 cada 15 minutos (`429` `too-many-attempts` con `Retry-After`).
+
+`GET /users/me` incluye `two_factor_enabled` (solo en el perfil propio).
+
+### POST `/auth/2fa/setup`
+
+Empieza la activacion: genera un secreto nuevo, pendiente durante 10 minutos (un
+setup anterior sin confirmar se reemplaza).
+
+#### Recibe
+
+    {
+      "password": "Passw0rd"
+    }
+
+#### Devuelve - 200
+
+    {
+      "otpauth_uri": "otpauth://totp/Discordia:ana%40example.com?secret=JBSWY3DPEHPK3PXP...&issuer=Discordia",
+      "secret": "JBSWY3DPEHPK3PXP..."
+    }
+
+El cliente muestra `otpauth_uri` como codigo QR. `secret` es la misma clave en texto,
+para cargarla a mano.
+
+#### Errores
+
+- `401` : Token invalido o usuario no autenticado.
+- `403` `invalid-password` : Contraseña incorrecta.
+- `409` `mfa-already-enabled` : El 2FA ya esta activo.
+- `429` `too-many-attempts` / `503` `temporarily-unavailable`.
+
+### POST `/auth/2fa/confirm`
+
+Confirma la activacion con un codigo de la app autenticadora.
+
+#### Recibe
+
+    {
+      "code": "123456"
+    }
+
+#### Devuelve - 200
+
+    {
+      "recovery_codes": ["ABCD-EFGH-JKMN-PQRS", "..."]
+    }
+
+Los 10 codigos de recuperacion se devuelven **una sola vez**.
+
+#### Errores
+
+- `400` `invalid-mfa-code` : Codigo incorrecto.
+- `401` : Token invalido o usuario no autenticado.
+- `409` `mfa-setup-not-pending` : No hay una activacion en curso o vencio (volver a empezar con setup).
+- `409` `mfa-already-enabled` : El 2FA ya esta activo.
+- `429` `too-many-attempts` / `503` `temporarily-unavailable`.
+
+### POST `/auth/2fa/recovery-codes`
+
+Regenera los codigos de recuperacion: los anteriores (usados o no) dejan de servir.
+
+#### Recibe
+
+    {
+      "password": "Passw0rd"
+    }
+
+#### Devuelve - 200
+
+    {
+      "recovery_codes": ["ABCD-EFGH-JKMN-PQRS", "..."]
+    }
+
+Se devuelven **una sola vez**.
+
+#### Errores
+
+- `401` : Token invalido o usuario no autenticado.
+- `403` `invalid-password` : Contraseña incorrecta.
+- `409` `mfa-not-enabled` : El 2FA no esta activo.
+- `429` `too-many-attempts` / `503` `temporarily-unavailable`.
+
+### POST `/auth/2fa/disable`
+
+Desactiva el 2FA (o cancela una activacion pendiente). El proximo login ya no pide
+codigo. No cierra otras sesiones.
+
+#### Recibe
+
+    {
+      "password": "Passw0rd"
+    }
+
+#### Devuelve - 204
+
+El 2FA fue desactivado.
+
+#### Errores
+
+- `401` : Token invalido o usuario no autenticado.
+- `403` `invalid-password` : Contraseña incorrecta.
+- `409` `mfa-not-enabled` : No hay 2FA activo ni pendiente.
+- `429` `too-many-attempts` / `503` `temporarily-unavailable`.
 
 ---
 

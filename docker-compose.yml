@@ -155,6 +155,8 @@ services:
       ACCESS_TOKEN_EXPIRE_MINUTES: "60"
       REFRESH_TOKEN_EXPIRE_DAYS: "7"
       PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: "60"
+      # 2FA: clave Fernet de desarrollo (users no arranca sin ella).
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:-RLu6qLfNtcHaFHBcDAyXLtk0hkqRERefUa9UBPtxmrM=}
       POSTGRES_USER: discordia
       POSTGRES_PASSWORD: discordia
       POSTGRES_DB: discordia
