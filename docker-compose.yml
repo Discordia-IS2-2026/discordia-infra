@@ -169,6 +169,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-discordiainge2@gmail.com}
       FRONTEND_BASE_URL: ${LOCAL_FRONTEND_BASE_URL:-http://localhost:5173}
+      GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
       TEST_POSTGRES_DB: discordia_users_test
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:8000:8000"
