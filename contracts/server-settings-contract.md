@@ -9,8 +9,9 @@ Flujo:
 1. El cliente sube la imagen a media: `POST /media/presign` y después `PUT` a la
    URL firmada.
 2. El cliente guarda la URL pública en servers: `PATCH /servers/{serverId}`.
-3. servers persiste el cambio y publica `server.updated` para que los miembros lo
-   vean en vivo.
+3. servers persiste el cambio y publica `server.updated` en RabbitMQ.
+4. notifications lo reemite por Socket.IO (`server.updated`, room
+   `server:{serverId}`) y todos los miembros conectados lo ven en vivo.
 
 Todas las rutas pasan por el gateway con el JWT normal (`Authorization: Bearer`);
 el gateway inyecta `x-user-id` hacia servers.
@@ -193,7 +194,51 @@ Reglas para el consumidor:
 - Aplicar el snapshot completo (`name`, `iconUrl`, `bannerUrl`), no solo los
   `changedFields`.
 
-Consumidor previsto: `discordia-notifications`, que lo reemite a los clientes por
-la room `server:{serverId}`. Mientras ninguna cola esté enlazada a
-`server.updated`, servers difiere la publicación con backoff, igual que con
-cualquier evento sin ruta.
+Consumidor: `discordia-notifications` (cola `discordia-notifications.servers`), que
+lo reemite a los clientes por Socket.IO (ver la sección siguiente). Mientras ninguna
+cola esté enlazada a `server.updated`, servers difiere la publicación con backoff,
+igual que con cualquier evento sin ruta.
+
+---
+
+## Notifications: evento de socket `server.updated`
+
+Así les llega el cambio en vivo a todos los miembros. Usa el socket de
+notifications (path `/notifications/socket.io`, el mismo de `server.suspended`).
+
+- **Evento:** `server.updated`.
+- **Room:** `server:{serverId}`. Están los sockets de todos los miembros activos del
+  servidor, aunque no lo tengan abierto, y nadie más. No mueve sockets de room.
+- **Cuándo:** después del commit en notifications de un `server.updated` de servers.
+
+#### Payload
+
+    {
+      "serverId": "uuid",
+      "name": "Nuevo nombre",
+      "iconUrl": "https://discordia-api.duckdns.org/discordia-media/server_icon/uuid.png",
+      "bannerUrl": null,
+      "updatedAt": "2026-10-29T15:00:00.000Z"
+    }
+
+- Trae el estado vigente completo, no solo lo que cambió (`changedFields` y
+  `updatedBy` no se reenvían).
+- `null` en `iconUrl` o `bannerUrl` significa que no hay imagen.
+- `updatedAt` es el `Server.updatedAt` de servers, en ISO 8601 UTC.
+
+#### Regla de descarte
+
+- **En notifications:** se reemite solo si el `eventId` no estaba procesado y su
+  `updatedAt` es posterior al último reemitido para ese servidor. Un duplicado, uno
+  más viejo que llega tarde o uno de un servidor ya borrado no se emiten.
+- **En el cliente:** igual tiene que ignorar un evento cuyo `updatedAt` no sea
+  posterior al que ya tiene para ese servidor. Por ejemplo, si `GET /servers/me` ya
+  trajo un estado más nuevo. Aplicarlo dos veces da el mismo resultado.
+- **Entrega at-most-once:** no hay reintentos para sockets desconectados. Si el
+  socket estaba caído, el cliente ve el cambio en el próximo `GET /servers/me`
+  (al conectar o reconectar).
+
+#### Uso en los clientes
+
+Reemplazar `name`, `iconUrl` y `bannerUrl` del servidor en la lista (rail, encabezado,
+banner) sin pedir `GET /servers/me`.
