@@ -275,6 +275,9 @@ services:
       REDIS_URL: redis://redis:6379
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       PORT: 4020
+      # Base de las URLs públicas de media: la misma que STORAGE_PUBLIC_BASE_URL de
+      # media (mismo default). servers solo acepta íconos y banners bajo esta base.
+      MEDIA_PUBLIC_BASE_URL: ${LOCAL_STORAGE_PUBLIC_BASE_URL:-http://localhost:9000/discordia-media}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4020:4020"
     expose:

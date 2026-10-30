@@ -226,6 +226,20 @@ discordia-users cifra el secreto TOTP del 2FA de cada usuario con una clave Fern
   entrar con su app autenticadora (solo con sus códigos de recuperación). Guardar
   una copia segura fuera del servidor.
 
+### Imágenes de servidor (`MEDIA_PUBLIC_BASE_URL`)
+
+discordia-servers solo acepta íconos y banners de servidor cuya URL empiece con
+`MEDIA_PUBLIC_BASE_URL`, la base de las URLs públicas que devuelve media
+(`STORAGE_PUBLIC_BASE_URL`). Cualquier otra URL recibe **400**.
+
+- **Local:** no hay que hacer nada. El compose le pasa a servers el mismo valor que
+  a media (`LOCAL_STORAGE_PUBLIC_BASE_URL`, por defecto
+  `http://localhost:9000/discordia-media`).
+- **Producción:** es **obligatoria** y tiene que ser **igual** a
+  `STORAGE_PUBLIC_BASE_URL` del `.env`. Si falta, `docker compose config` falla y
+  `scripts/deploy.sh` aborta sin tocar contenedores. Si difiere, servers arranca
+  pero rechaza todas las imágenes nuevas.
+
 ### Token entre servicios
 
 `INTERNAL_SERVICE_TOKEN` queda **vacío** por ahora. Si se define, servers exige
