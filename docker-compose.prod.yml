@@ -242,6 +242,8 @@ services:
       PORT: "4020"
       # Si se define, /internal/* exige x-internal-token (ver .env.example).
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      MESSAGING_SERVICE_URL: http://messaging:4030
+      ACTIVITY_SERVICE_TOKEN: ${ACTIVITY_SERVICE_TOKEN:?Falta ACTIVITY_SERVICE_TOKEN en .env}
       # Base de las URLs públicas de media; tiene que ser igual a STORAGE_PUBLIC_BASE_URL.
       # servers rechaza (400) íconos y banners de servidor fuera de esta base.
       MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:?Falta MEDIA_PUBLIC_BASE_URL en .env (igual a STORAGE_PUBLIC_BASE_URL; ver .env.prod.example)}
@@ -317,6 +319,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       SKIP_MEMBERSHIP_CHECK: "false"
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      ACTIVITY_SERVICE_TOKEN: ${ACTIVITY_SERVICE_TOKEN:?Falta ACTIVITY_SERVICE_TOKEN en .env}
 
       PORT: "4030"
       HEALTH_PORT: "4031"
