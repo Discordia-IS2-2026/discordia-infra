@@ -245,6 +245,8 @@ services:
       # Base de las URLs públicas de media; tiene que ser igual a STORAGE_PUBLIC_BASE_URL.
       # servers rechaza (400) íconos y banners de servidor fuera de esta base.
       MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:?Falta MEDIA_PUBLIC_BASE_URL en .env (igual a STORAGE_PUBLIC_BASE_URL; ver .env.prod.example)}
+      # Reportes: lee el mensaje reportado (GET /internal/messages/:id).
+      MESSAGING_SERVICE_URL: http://messaging:4030
     expose:
       - "4020"
       - "4022"

@@ -274,6 +274,8 @@ services:
       RABBITMQ_AUTH_PORT: "4022"
       REDIS_URL: redis://redis:6379
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      # Reportes: lee el mensaje reportado (GET /internal/messages/:id).
+      MESSAGING_SERVICE_URL: http://messaging:4030
       PORT: 4020
       # Base de las URLs públicas de media: la misma que STORAGE_PUBLIC_BASE_URL de
       # media (mismo default). servers solo acepta íconos y banners bajo esta base.
