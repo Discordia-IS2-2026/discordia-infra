@@ -275,6 +275,7 @@ services:
       RABBITMQ_AUTH_PORT: "4022"
       REDIS_URL: redis://redis:6379
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      # Reportes: lee el mensaje reportado (GET /internal/messages/:id).
       MESSAGING_SERVICE_URL: http://messaging:4030
       ACTIVITY_SERVICE_TOKEN: ${ACTIVITY_SERVICE_TOKEN:-local-development-activity-token}
       PORT: 4020
