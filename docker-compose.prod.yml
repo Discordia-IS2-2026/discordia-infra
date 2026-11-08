@@ -388,6 +388,7 @@ services:
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
       RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
       RABBITMQ_SERVERS_EXCHANGE: discordia.servers
+      RABBITMQ_VOICE_EXCHANGE: discordia.voice
 
       REDIS_URL: redis://redis:6379
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
@@ -466,6 +467,8 @@ services:
       RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
       SERVERS_SERVICE_URL: http://servers:4020
       USERS_SERVICE_URL: http://users:8000
+      # Llamadas privadas: valida conversacion directa y bloqueos por el gateway, con el JWT del usuario.
+      DIRECT_API_URL: http://gateway:3000
       LIVEKIT_API_URL: ${LIVEKIT_API_URL:-}
       LIVEKIT_PUBLIC_URL: ${LIVEKIT_URL:-}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}

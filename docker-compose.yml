@@ -326,6 +326,7 @@ services:
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
       RABBITMQ_SERVERS_EXCHANGE: discordia.servers
+      RABBITMQ_VOICE_EXCHANGE: discordia.voice
       REDIS_URL: redis://redis:6379
       # Web Push: opcionales; se configuran en .env.local.
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
@@ -407,6 +408,9 @@ services:
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       SERVERS_SERVICE_URL: http://servers:4020
       USERS_SERVICE_URL: http://users:8000
+      # Llamadas privadas: voz valida la conversacion directa y los bloqueos por la API publica
+      # (gateway -> messaging), con el JWT del usuario.
+      DIRECT_API_URL: http://gateway:3000
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4041:4040"
