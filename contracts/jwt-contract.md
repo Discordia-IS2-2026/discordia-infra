@@ -29,8 +29,9 @@ protegido durante toda su vida útil (días), en vez de estar limitado
 exactamente `"access"` — esto incluye tokens con `type: "refresh"`,
 `type: "mfa"` y tokens sin el campo `type` en absoluto.
 
-**`type: "mfa"` (verificación en dos pasos):** con 2FA activo, `POST /auth/login`
-devuelve un `mfa_token` en lugar de la sesión. Es un JWT firmado igual, sin `rol`,
+**`type: "mfa"` (verificación en dos pasos):** con 2FA activo, `POST /auth/login`,
+`POST /auth/google` y `POST /auth/google/complete` devuelven un `mfa_token` en lugar
+de la sesión. Es un JWT firmado igual, sin `rol`,
 de 5 minutos y un solo uso (tiene `jti`):
 
 ```json
@@ -50,6 +51,7 @@ arriba (gateway, sockets y servicios exigen `type: "access"`).
 | Nombres exactos de las claims | `sub` y `rol` |
 | Duración del access token | `expires_in` viaja en la respuesta de login/registro/refresh (ej. `3600` segundos) — dato real |
 | Endpoint de login | `POST /auth/login { email, password }` → `{ user, access_token, refresh_token, expires_in }`, o con 2FA activo `{ mfa_required: true, mfa_token, expires_in }` |
+| Login con Google | `POST /auth/google { id_token }` → `{ status, ... }` con `status` `authenticated`, `username_required` o `mfa_required`. Ver `users-api-contract.md` |
 | Segundo paso con 2FA | `POST /auth/login/2fa { mfa_token, code }` → la sesión (mismo shape que login, más `recovery_code_used` y `recovery_codes_remaining`). Pública, sin `Authorization` |
 | Endpoint de refresh | `POST /auth/refresh { refresh_token }` → mismo shape que login. Pública, sin `Authorization` |
 | Endpoint de logout | `POST /auth/logout` (requiere `Authorization`), invalida la sesión del lado del servidor |

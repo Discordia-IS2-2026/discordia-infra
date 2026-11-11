@@ -107,6 +107,9 @@ Se devuelve el mismo error tanto si el email no existe como si la contraseña es
 Segundo paso del login con 2FA. Es **publica**: no lleva `Authorization` (el
 `mfa_token` viaja en el body).
 
+Sirve igual para el `mfa_token` de `POST /auth/login`, `POST /auth/google` y
+`POST /auth/google/complete`.
+
 #### Recibe
 
     {
@@ -143,6 +146,132 @@ regenerarlos).
 - `503` `temporarily-unavailable` : No se pudo verificar el limite de intentos (falla cerrado).
 
 El gateway ademas limita esta ruta a 10 intentos cada 5 minutos por IP (`429`).
+
+---
+
+### POST `/auth/google`
+
+Login con Google. Es **publica**. Recibe el ID token de Google y `status` indica el
+resultado.
+
+#### Recibe
+
+    {
+      "id_token": "jwt-de-google..."
+    }
+
+#### Devuelve - 200 (`authenticated`)
+
+La cuenta ya existia y no tiene 2FA activo. Si encontro una cuenta con ese email, la
+identidad de Google queda vinculada.
+
+    {
+      "status": "authenticated",
+      "session": {
+        "user": { "id": "uuid", "name": "Ana Perez", "email": "ana@example.com", "role": "user", "created_at": "2026-09-13T20:00:00Z" },
+        "access_token": "jwt...",
+        "refresh_token": "refresh...",
+        "expires_in": 3600
+      }
+    }
+
+#### Devuelve - 200 (`username_required`)
+
+Primer ingreso: falta elegir el nombre con `POST /auth/google/complete`.
+
+    {
+      "status": "username_required",
+      "signup_token": "jwt...",
+      "email": "ana@example.com",
+      "suggested_name": "Ana",
+      "avatar_url": "https://lh3.googleusercontent.com/a/foto"
+    }
+
+`avatar_url` puede ser `null`.
+
+#### Devuelve - 200 (`mfa_required`)
+
+La cuenta tiene 2FA activo: **no** hay sesion. Los campos son los de `POST /auth/login`
+mas `status`, y el segundo paso es el mismo: `POST /auth/login/2fa`. Si encontro una
+cuenta con ese email, la identidad de Google queda vinculada aunque el segundo paso
+no se complete.
+
+    {
+      "status": "mfa_required",
+      "mfa_required": true,
+      "mfa_token": "jwt...",
+      "expires_in": 300
+    }
+
+#### Errores
+
+- `401` `invalid-google-token` : ID token invalido, vencido o con el email sin verificar.
+- `403` `account-suspended` : Cuenta suspendida.
+- `503` `identity-provider-unavailable` : No se pudo contactar a Google.
+
+---
+
+### POST `/auth/google/username-check`
+
+Indica si un nombre esta libre. Es **publica**, pero exige el `signup_token`.
+
+#### Recibe
+
+    {
+      "signup_token": "jwt...",
+      "name": "ana_dev"
+    }
+
+#### Devuelve - 200
+
+    {
+      "name": "ana_dev",
+      "available": true
+    }
+
+#### Errores
+
+- `401` : Signup token invalido o vencido.
+
+---
+
+### POST `/auth/google/complete`
+
+Termina el primer ingreso con Google: crea la cuenta (sin contraseña y sin 2FA) con el
+nombre elegido. Es **publica**.
+
+Si la identidad o el email ya tienen cuenta (doble envio, carrera, o se registro con
+contraseña mientras tanto), entra a esa cuenta y vincula la identidad si hace falta.
+
+#### Recibe
+
+    {
+      "signup_token": "jwt...",
+      "name": "ana_dev"
+    }
+
+#### Devuelve - 201
+
+La sesion, con el mismo formato que `POST /auth/login`.
+
+#### Devuelve - 201 (la cuenta existente tiene 2FA activo)
+
+**No** hay sesion: se completa con `POST /auth/login/2fa`.
+
+    {
+      "mfa_required": true,
+      "mfa_token": "jwt...",
+      "expires_in": 300
+    }
+
+Como en `/auth/login`, el cliente distingue los dos casos por la presencia de
+`mfa_required`.
+
+#### Errores
+
+- `401` : Signup token invalido o vencido.
+- `403` `account-suspended` : Cuenta suspendida.
+- `409` : El nombre de usuario ya esta en uso.
 
 ---
 
@@ -264,7 +393,42 @@ incorrecta, para que el cliente no lo confunda con una sesion vencida. Los fallo
 (contraseña o codigo incorrectos) de estos cuatro endpoints comparten un limite por
 cuenta: 10 cada 15 minutos (`429` `too-many-attempts` con `Retry-After`).
 
-`GET /users/me` incluye `two_factor_enabled` (solo en el perfil propio).
+Las cuentas solo de Google (creadas con Google, sin contraseña) **no** usan el 2FA de
+Discordia: delegan el segundo factor en Google. Los clientes no les ofrecen estas
+acciones (ver `has_password` abajo). Si igual se llama a `setup`, `recovery-codes` o
+`disable`, la respuesta es `409` `federated-account`, que no cuenta como intento fallido.
+Las cuentas con contraseña que además entran con Google usan el 2FA de Discordia como
+siempre.
+
+    {
+      "type": "https://api.discordia.com/problems/federated-account",
+      "title": "Federated account",
+      "status": 409,
+      "detail": "Tu cuenta usa Google para iniciar sesión. Para protegerla con verificación en dos pasos, activala en tu cuenta de Google.",
+      "instance": "https://.../auth/2fa/setup"
+    }
+
+`detail` en `setup` es el de arriba. En `recovery-codes` y `disable`: "Tu cuenta usa
+Google para iniciar sesión y no tiene verificación en dos pasos de Discordia. Para
+protegerla, activala en tu cuenta de Google."
+
+### Perfil propio: `GET /users/me`
+
+Ademas de los datos del perfil, trae dos campos que **solo** aparecen en el perfil
+propio (`GET /users/me` y `PUT /users/me`), nunca en `GET /users/{id}` ni en
+`GET /users?ids=`:
+
+    {
+      "...": "id, name, email, role, created_at, bio, avatar_url, custom_status, custom_status_emoji",
+      "two_factor_enabled": false,
+      "has_password": true
+    }
+
+- `two_factor_enabled`: si la verificacion en dos pasos esta activa.
+- `has_password`: si la cuenta tiene contraseña de Discordia. `false` en las cuentas
+  solo de Google: el cliente no les muestra el 2FA de Discordia. Pasa a `true` si la
+  definen con "Olvidé mi contraseña". No se expone nada mas de la contraseña.
+
 
 ### POST `/auth/2fa/setup`
 
@@ -292,6 +456,7 @@ para cargarla a mano.
 - `401` : Token invalido o usuario no autenticado.
 - `403` `invalid-password` : Contraseña incorrecta.
 - `409` `mfa-already-enabled` : El 2FA ya esta activo.
+- `409` `federated-account` : La cuenta es solo de Google (no usa el 2FA de Discordia).
 - `429` `too-many-attempts` / `503` `temporarily-unavailable`.
 
 ### POST `/auth/2fa/confirm`
@@ -343,6 +508,7 @@ Se devuelven **una sola vez**.
 - `401` : Token invalido o usuario no autenticado.
 - `403` `invalid-password` : Contraseña incorrecta.
 - `409` `mfa-not-enabled` : El 2FA no esta activo.
+- `409` `federated-account` : La cuenta es solo de Google (no usa el 2FA de Discordia).
 - `429` `too-many-attempts` / `503` `temporarily-unavailable`.
 
 ### POST `/auth/2fa/disable`
@@ -365,6 +531,7 @@ El 2FA fue desactivado.
 - `401` : Token invalido o usuario no autenticado.
 - `403` `invalid-password` : Contraseña incorrecta.
 - `409` `mfa-not-enabled` : No hay 2FA activo ni pendiente.
+- `409` `federated-account` : La cuenta es solo de Google (no usa el 2FA de Discordia).
 - `429` `too-many-attempts` / `503` `temporarily-unavailable`.
 
 ---
