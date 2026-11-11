@@ -226,6 +226,7 @@ services:
       REDIS_URL: redis://redis:6379
       SERVERS_SERVICE_URL: http://servers:4020
       USERS_SERVICE_URL: http://users:8000
+      ACTIVITY_SERVICE_TOKEN: ${ACTIVITY_SERVICE_TOKEN:-local-development-activity-token}
       JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       SKIP_MEMBERSHIP_CHECK: "false"
@@ -276,6 +277,7 @@ services:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       # Reportes: lee el mensaje reportado (GET /internal/messages/:id).
       MESSAGING_SERVICE_URL: http://messaging:4030
+      ACTIVITY_SERVICE_TOKEN: ${ACTIVITY_SERVICE_TOKEN:-local-development-activity-token}
       PORT: 4020
       # Base de las URLs públicas de media: la misma que STORAGE_PUBLIC_BASE_URL de
       # media (mismo default). servers solo acepta íconos y banners bajo esta base.
@@ -326,6 +328,7 @@ services:
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
       RABBITMQ_SERVERS_EXCHANGE: discordia.servers
+      RABBITMQ_VOICE_EXCHANGE: discordia.voice
       REDIS_URL: redis://redis:6379
       # Web Push: opcionales; se configuran en .env.local.
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
@@ -407,6 +410,9 @@ services:
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       SERVERS_SERVICE_URL: http://servers:4020
       USERS_SERVICE_URL: http://users:8000
+      # Llamadas privadas: voz valida la conversacion directa y los bloqueos por la API publica
+      # (gateway -> messaging), con el JWT del usuario.
+      DIRECT_API_URL: http://gateway:3000
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4041:4040"
