@@ -393,23 +393,42 @@ incorrecta, para que el cliente no lo confunda con una sesion vencida. Los fallo
 (contraseña o codigo incorrectos) de estos cuatro endpoints comparten un limite por
 cuenta: 10 cada 15 minutos (`429` `too-many-attempts` con `Retry-After`).
 
-Las cuentas sin contraseña (creadas con Google) reciben `409` `password-required` en
-`setup`, `recovery-codes` y `disable`: primero tienen que definir una con
-`POST /auth/password/forgot`. No cuenta como intento fallido.
+Las cuentas solo de Google (creadas con Google, sin contraseña) **no** usan el 2FA de
+Discordia: delegan el segundo factor en Google. Los clientes no les ofrecen estas
+acciones (ver `has_password` abajo). Si igual se llama a `setup`, `recovery-codes` o
+`disable`, la respuesta es `409` `federated-account`, que no cuenta como intento fallido.
+Las cuentas con contraseña que además entran con Google usan el 2FA de Discordia como
+siempre.
 
     {
-      "type": "https://api.discordia.com/problems/password-required",
-      "title": "Password required",
+      "type": "https://api.discordia.com/problems/federated-account",
+      "title": "Federated account",
       "status": 409,
-      "detail": "Para activar la verificación en dos pasos, primero definí una contraseña con 'Olvidé mi contraseña'.",
+      "detail": "Tu cuenta usa Google para iniciar sesión. Para protegerla con verificación en dos pasos, activala en tu cuenta de Google.",
       "instance": "https://.../auth/2fa/setup"
     }
 
-`detail` cambia segun la accion: "Para activar la verificación en dos pasos, …" en
-`setup`, "Para regenerar los códigos de recuperación, …" en `recovery-codes` y "Para
-desactivar la verificación en dos pasos, …" en `disable`.
+`detail` en `setup` es el de arriba. En `recovery-codes` y `disable`: "Tu cuenta usa
+Google para iniciar sesión y no tiene verificación en dos pasos de Discordia. Para
+protegerla, activala en tu cuenta de Google."
 
-`GET /users/me` incluye `two_factor_enabled` (solo en el perfil propio).
+### Perfil propio: `GET /users/me`
+
+Ademas de los datos del perfil, trae dos campos que **solo** aparecen en el perfil
+propio (`GET /users/me` y `PUT /users/me`), nunca en `GET /users/{id}` ni en
+`GET /users?ids=`:
+
+    {
+      "...": "id, name, email, role, created_at, bio, avatar_url, custom_status, custom_status_emoji",
+      "two_factor_enabled": false,
+      "has_password": true
+    }
+
+- `two_factor_enabled`: si la verificacion en dos pasos esta activa.
+- `has_password`: si la cuenta tiene contraseña de Discordia. `false` en las cuentas
+  solo de Google: el cliente no les muestra el 2FA de Discordia. Pasa a `true` si la
+  definen con "Olvidé mi contraseña". No se expone nada mas de la contraseña.
+
 
 ### POST `/auth/2fa/setup`
 
@@ -437,7 +456,7 @@ para cargarla a mano.
 - `401` : Token invalido o usuario no autenticado.
 - `403` `invalid-password` : Contraseña incorrecta.
 - `409` `mfa-already-enabled` : El 2FA ya esta activo.
-- `409` `password-required` : La cuenta no tiene contraseña.
+- `409` `federated-account` : La cuenta es solo de Google (no usa el 2FA de Discordia).
 - `429` `too-many-attempts` / `503` `temporarily-unavailable`.
 
 ### POST `/auth/2fa/confirm`
@@ -489,7 +508,7 @@ Se devuelven **una sola vez**.
 - `401` : Token invalido o usuario no autenticado.
 - `403` `invalid-password` : Contraseña incorrecta.
 - `409` `mfa-not-enabled` : El 2FA no esta activo.
-- `409` `password-required` : La cuenta no tiene contraseña.
+- `409` `federated-account` : La cuenta es solo de Google (no usa el 2FA de Discordia).
 - `429` `too-many-attempts` / `503` `temporarily-unavailable`.
 
 ### POST `/auth/2fa/disable`
@@ -512,7 +531,7 @@ El 2FA fue desactivado.
 - `401` : Token invalido o usuario no autenticado.
 - `403` `invalid-password` : Contraseña incorrecta.
 - `409` `mfa-not-enabled` : No hay 2FA activo ni pendiente.
-- `409` `password-required` : La cuenta no tiene contraseña.
+- `409` `federated-account` : La cuenta es solo de Google (no usa el 2FA de Discordia).
 - `429` `too-many-attempts` / `503` `temporarily-unavailable`.
 
 ---
