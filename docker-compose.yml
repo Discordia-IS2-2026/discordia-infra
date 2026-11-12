@@ -317,6 +317,9 @@ services:
   notifications:
     build: ../discordia-notifications
     environment:
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: 9042
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
       NODE_ENV: production
       LOG_LEVEL: info
       PORT: "4040"
@@ -341,6 +344,8 @@ services:
         condition: service_healthy
       notifications-migrate:
         condition: service_completed_successfully
+      cassandra:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       redis:
