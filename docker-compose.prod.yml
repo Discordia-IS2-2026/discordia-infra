@@ -428,7 +428,10 @@ services:
       retries: 12
       start_period: 10s
   presence:
-    build: ../discordia-presence
+    build:
+      context: ../discordia-presence
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_PRESENCE:-unknown}
     restart: unless-stopped
     environment:
       NODE_ENV: production
