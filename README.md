@@ -2,6 +2,88 @@
 
 ## Desarrollo local
 
+### Premium / Billing integrado (local)
+
+También se necesita el repositorio hermano `discordia-billing`. El Compose local
+incluye `billing-db` (aprovisionamiento), `billing-migrate` y `billing`. Reutiliza
+PostgreSQL y su volumen `pg_data`, con base `discordia_billing` y rol `billing`
+restringido. No cambia las credenciales de los otros servicios. El administrador
+compartido sigue pudiendo acceder: es deuda de aislamiento, no una garantía de
+separación total. Ver [ADR](docs/adr/0001-local-billing-postgres.md).
+
+Si ya tenés `.env.local`, incorporar las variables `BILLING_*` del ejemplo sin
+sobrescribir tus valores actuales. Para catálogo y consulta local, las credenciales
+MP pueden quedar todas vacías; checkout/cancelación no estarán disponibles.
+
+```bash
+docker compose --env-file .env.local config --quiet
+docker compose --env-file .env.local up -d --build
+docker compose --env-file .env.local ps -a billing-db billing-migrate billing
+docker compose --env-file .env.local exec billing node -e "fetch('http://127.0.0.1:4060/readyz').then(async r=>console.log(r.status,await r.json()))"
+```
+
+`billing-db` y `billing-migrate` deben terminar `Exited (0)`; Billing debe quedar
+healthy. Los scripts funcionan también con PostgreSQL inicializado: **no borrar
+volúmenes** ni depender de volver a ejecutar initdb. Si la base/rol ya existe con
+ownership inseguro, el aprovisionamiento falla para que se revise, sin apropiarlo.
+Cambiar la contraseña del ejemplo no rota una existente: se requiere una operación
+administrativa explícita y actualizar la URL con la contraseña codificada.
+
+Web consume el servicio real por defecto. Configurar en `discordia-web/.env`:
+
+```dotenv
+VITE_API_URL=http://localhost:3000
+VITE_PREMIUM_SOURCE=api
+```
+
+Iniciar Web con `npm run dev`, autenticar una cuenta y abrir el modal Premium
+(diamante o botón Premium del perfil). Debe mostrar el plan mensual ARS 9999.99
+del seed; no el catálogo ficticio. La consulta de beneficios viene de Billing,
+nunca de parámetros de retorno. También puede verificarse sin operaciones financieras:
+
+```bash
+curl http://localhost:3000/billing/plans -H 'Authorization: Bearer JWT_DE_LA_CUENTA'
+curl http://localhost:3000/billing/me/premium/benefits -H 'Authorization: Bearer JWT_DE_LA_CUENTA'
+```
+
+Sin JWT debe devolver 401. No hay puerto privado 4060 publicado en este Compose.
+El Gateway no espera la salud de Billing para arrancar el resto de Discordia.
+
+Para habilitar checkout/verificación usar una cuenta MP de prueba y completar todas
+las variables `BILLING_MERCADOPAGO_*`. `BACK_URL` debe ser HTTPS, controlada por la
+aplicación y apuntar a `/premium/success` de la Web. El túnel del callback es distinto:
+
+```bash
+ngrok http 4061
+```
+
+Su destino público es `https://TU_TUNEL/billing/webhooks/mercadopago`. Si hay otro
+runtime ocupando 4061, usar `BILLING_WEBHOOK_PORT=4062` y apuntar ngrok a 4062.
+El Gateway devuelve 404 para callbacks; la firma/token se valida en el listener.
+No publicar 4060 ni configurar un bypass de JWT. Los secretos no llevan prefijo VITE.
+
+La creación y cancelación desde la UI **sí mutan Mercado Pago** cuando se configuran
+credenciales. No son verificaciones de salud ni pruebas inocuas. En esta integración
+los tests usan proveedores simulados y no realizan esas operaciones reales.
+
+La base independiente del Compose de Billing (`localhost:5460`) permanece intacta.
+Esta es una base diferente y vacía inicialmente: no se transfieren pagos ni
+suscripciones. No apuntar `BILLING_DATABASE_URL` a aquella base ni mezclar ambos
+runtimes con la misma cuenta financiera sin decidir la fuente de verdad.
+Producción y Caddy no se modifican; el despliegue de Billing en AWS sigue pendiente.
+
+Prueba aislada del aprovisionamiento (crea y elimina solamente un PostgreSQL tmpfs):
+
+```bash
+sh scripts/test-billing-database.sh
+sh scripts/test-billing-compose.sh
+```
+
+La segunda prueba construye imágenes reales y arranca únicamente PostgreSQL tmpfs,
+Redis, Billing y Gateway en un proyecto descartable, sin publicar puertos y con
+MP deshabilitado. Comprueba migraciones/seed con el usuario restringido, JWT y las
+consultas Premium a través del Gateway; luego elimina solo ese proyecto de prueba.
+
 Clonar los repositorios como carpetas hermanas de `discordia-infra`:
 `discordia-gateway`, `discordia-users`, `discordia-media`, `discordia-servers`,
 `discordia-messaging` y `discordia-notifications`. Para activar voz también se
