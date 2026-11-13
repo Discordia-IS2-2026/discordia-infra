@@ -189,6 +189,13 @@ docker inspect -f '{{.Name}} {{index .Config.Labels "org.opencontainers.image.re
 Para cambiar qué rama se despliega de un repo (por ejemplo voice), editar
 `deploy/branches.conf`. Para un repo o servicio nuevo, agregarlo ahí y en el compose.
 
+El manifiesto actual usa las ramas existentes `refactor/platform-incidents-service`
+de gateway, notifications e infra, y `feat/server-activity-metrics` de messaging.
+Cambiar esos repositorios a las ramas indicadas antes de ejecutar el script:
+gateway delega `/platform/*` a notifications, que persiste los incidentes en
+Cassandra, y servers necesita el endpoint de actividad de messaging. Los demás
+repositorios siguen en las ramas indicadas por el manifiesto.
+
 ### Migraciones
 
 Cada servicio con base aplica sus migraciones antes de atender tráfico:

@@ -376,6 +376,9 @@ services:
         org.opencontainers.image.revision: ${GIT_SHA_NOTIFICATIONS:-unknown}
     restart: unless-stopped
     environment:
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: 9042
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
       NODE_ENV: production
       LOG_LEVEL: info
       PORT: "4040"
@@ -401,6 +404,8 @@ services:
     networks:
       - discordia
     depends_on:
+      cassandra:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       notifications-migrate:
@@ -423,7 +428,10 @@ services:
       retries: 12
       start_period: 10s
   presence:
-    build: ../discordia-presence
+    build:
+      context: ../discordia-presence
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_PRESENCE:-unknown}
     restart: unless-stopped
     environment:
       NODE_ENV: production
