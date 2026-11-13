@@ -95,6 +95,7 @@ services:
       SERVERS_SERVICE_URL: http://servers:4020
       MESSAGING_SERVICE_URL: http://messaging:4030
       NOTIFICATIONS_SERVICE_URL: http://notifications:4040
+      BILLING_SERVICE_URL: http://billing:4060
       # Voz: el gateway rutea /voice (REST) y /voice-socket (WebSocket de presencia).
       VOICE_SERVICE_URL: http://voice:4040
       # Presencia de usuario: el gateway rutea /presence-socket (WebSocket).
@@ -301,6 +302,55 @@ services:
       timeout: 5s
       retries: 12
       start_period: 10s
+
+  billing-db:
+    image: postgres:16
+    environment:
+      PGHOST: postgres
+      PGUSER: discordia
+      PGPASSWORD: discordia
+      BILLING_DB_PASSWORD: ${BILLING_DB_PASSWORD:-billing_local_only}
+    volumes:
+      - ./scripts/provision-billing-db.sh:/provision-billing-db.sh:ro
+    entrypoint: ["sh", "/provision-billing-db.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  billing-migrate:
+    build:
+      context: ../discordia-billing
+      target: migrations
+    environment:
+      DATABASE_URL: ${BILLING_DATABASE_URL:-postgresql://billing:billing_local_only@postgres:5432/discordia_billing}
+    depends_on:
+      billing-db:
+        condition: service_completed_successfully
+    restart: "no"
+
+  billing:
+    build:
+      context: ../discordia-billing
+      target: runtime
+    environment:
+      NODE_ENV: production
+      PORT: "4060"
+      DATABASE_URL: ${BILLING_DATABASE_URL:-postgresql://billing:billing_local_only@postgres:5432/discordia_billing}
+      MERCADOPAGO_ACCESS_TOKEN: ${BILLING_MERCADOPAGO_ACCESS_TOKEN:-}
+      MERCADOPAGO_BACK_URL: ${BILLING_MERCADOPAGO_BACK_URL:-}
+      MERCADOPAGO_NOTIFICATIONS_MODE: ${BILLING_MERCADOPAGO_NOTIFICATIONS_MODE:-}
+      MERCADOPAGO_NOTIFICATIONS_SECRET: ${BILLING_MERCADOPAGO_NOTIFICATIONS_SECRET:-}
+      MERCADOPAGO_COLLECTOR_ID: ${BILLING_MERCADOPAGO_COLLECTOR_ID:-}
+      MERCADOPAGO_LIVE_MODE: ${BILLING_MERCADOPAGO_LIVE_MODE:-}
+      NOTIFICATIONS_PORT: "4061"
+    # API 4060 is private to Gateway. Only the callback listener is published,
+    # on loopback even when LOCAL_BIND_ADDRESS permits LAN access to Gateway.
+    ports:
+      - "127.0.0.1:${BILLING_WEBHOOK_PORT:-4061}:4061"
+    depends_on:
+      billing-migrate:
+        condition: service_completed_successfully
 
   notifications-migrate:
     build:

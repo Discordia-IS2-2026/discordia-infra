@@ -1,0 +1,32 @@
+# Test-only override, always used with a unique disposable project name.
+services:
+  redis:
+    ports: !reset []
+  billing-db:
+    environment:
+      BILLING_DB_PASSWORD: isolated_billing_test
+  billing-migrate:
+    environment:
+      DATABASE_URL: postgresql://billing:isolated_billing_test@postgres:5432/discordia_billing
+  postgres:
+    ports: !reset []
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql/data
+  gateway:
+    ports: !reset []
+    depends_on: !override
+      redis:
+        condition: service_healthy
+      billing:
+        condition: service_healthy
+  billing:
+    ports: !reset []
+    environment:
+      DATABASE_URL: postgresql://billing:isolated_billing_test@postgres:5432/discordia_billing
+      MERCADOPAGO_ACCESS_TOKEN: ""
+      MERCADOPAGO_BACK_URL: ""
+      MERCADOPAGO_NOTIFICATIONS_MODE: ""
+      MERCADOPAGO_NOTIFICATIONS_SECRET: ""
+      MERCADOPAGO_COLLECTOR_ID: ""
+      MERCADOPAGO_LIVE_MODE: ""
