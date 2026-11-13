@@ -97,6 +97,8 @@ services:
       NOTIFICATIONS_SERVICE_URL: http://notifications:4040
       # Voz: el gateway rutea /voice (REST) y /voice-socket (WebSocket de presencia).
       VOICE_SERVICE_URL: http://voice:4040
+      # Presencia de usuario: el gateway rutea /presence-socket (WebSocket).
+      PRESENCE_SERVICE_URL: http://presence:4050
       CORS_ALLOWED_ORIGINS: ${LOCAL_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:3000:3000"
@@ -112,6 +114,8 @@ services:
       messaging:
         condition: service_healthy
       notifications:
+        condition: service_healthy
+      presence:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
@@ -151,6 +155,8 @@ services:
       ACCESS_TOKEN_EXPIRE_MINUTES: "60"
       REFRESH_TOKEN_EXPIRE_DAYS: "7"
       PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: "60"
+      # 2FA: clave Fernet de desarrollo (users no arranca sin ella).
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:-RLu6qLfNtcHaFHBcDAyXLtk0hkqRERefUa9UBPtxmrM=}
       POSTGRES_USER: discordia
       POSTGRES_PASSWORD: discordia
       POSTGRES_DB: discordia
@@ -165,6 +171,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-discordiainge2@gmail.com}
       FRONTEND_BASE_URL: ${LOCAL_FRONTEND_BASE_URL:-http://localhost:5173}
+      GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
       TEST_POSTGRES_DB: discordia_users_test
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:8000:8000"
@@ -219,6 +226,7 @@ services:
       REDIS_URL: redis://redis:6379
       SERVERS_SERVICE_URL: http://servers:4020
       USERS_SERVICE_URL: http://users:8000
+      ACTIVITY_SERVICE_TOKEN: ${ACTIVITY_SERVICE_TOKEN:-local-development-activity-token}
       JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       SKIP_MEMBERSHIP_CHECK: "false"
@@ -267,7 +275,13 @@ services:
       RABBITMQ_AUTH_PORT: "4022"
       REDIS_URL: redis://redis:6379
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      # Reportes: lee el mensaje reportado (GET /internal/messages/:id).
+      MESSAGING_SERVICE_URL: http://messaging:4030
+      ACTIVITY_SERVICE_TOKEN: ${ACTIVITY_SERVICE_TOKEN:-local-development-activity-token}
       PORT: 4020
+      # Base de las URLs públicas de media: la misma que STORAGE_PUBLIC_BASE_URL de
+      # media (mismo default). servers solo acepta íconos y banners bajo esta base.
+      MEDIA_PUBLIC_BASE_URL: ${LOCAL_STORAGE_PUBLIC_BASE_URL:-http://localhost:9000/discordia-media}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4020:4020"
     expose:
@@ -303,15 +317,21 @@ services:
   notifications:
     build: ../discordia-notifications
     environment:
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: 9042
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
       NODE_ENV: production
       LOG_LEVEL: info
       PORT: "4040"
       JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
+      # Quién puede ver un canal antes de notificar (ADR-0005 de notifications).
+      SERVERS_SERVICE_URL: http://servers:4020
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       DATABASE_URL: postgresql://discordia:discordia@postgres:5432/discordia_notifications
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
       RABBITMQ_SERVERS_EXCHANGE: discordia.servers
+      RABBITMQ_VOICE_EXCHANGE: discordia.voice
       REDIS_URL: redis://redis:6379
       # Web Push: opcionales; se configuran en .env.local.
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
@@ -324,12 +344,37 @@ services:
         condition: service_healthy
       notifications-migrate:
         condition: service_completed_successfully
+      cassandra:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4040/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  presence:
+    build: ../discordia-presence
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      PORT: "4050"
+      JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      REDIS_URL: redis://redis:6379
+      # CA2: segundos sin actividad antes de pasar a ausente (milisegundos en el servicio).
+      PRESENCE_IDLE_TIMEOUT_MS: ${PRESENCE_IDLE_TIMEOUT_MS:-300000}
+    ports:
+      - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4050:4050"
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4050/readyz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -370,6 +415,9 @@ services:
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       SERVERS_SERVICE_URL: http://servers:4020
       USERS_SERVICE_URL: http://users:8000
+      # Llamadas privadas: voz valida la conversacion directa y los bloqueos por la API publica
+      # (gateway -> messaging), con el JWT del usuario.
+      DIRECT_API_URL: http://gateway:3000
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4041:4040"
