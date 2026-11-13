@@ -70,7 +70,9 @@ La base independiente del Compose de Billing (`localhost:5460`) permanece intact
 Esta es una base diferente y vacía inicialmente: no se transfieren pagos ni
 suscripciones. No apuntar `BILLING_DATABASE_URL` a aquella base ni mezclar ambos
 runtimes con la misma cuenta financiera sin decidir la fuente de verdad.
-Producción y Caddy no se modifican; el despliegue de Billing en AWS sigue pendiente.
+La configuración productiva también incluye Billing y el callback HTTPS de Caddy;
+su activación es un despliegue explícito, no parte del inicio local. Ver
+[operación de Billing en producción](docs/billing-production.md).
 
 Prueba aislada del aprovisionamiento (crea y elimina solamente un PostgreSQL tmpfs):
 
@@ -206,6 +208,13 @@ completar los valores `CHANGE_ME` y los dominios públicos. El Compose carga ese
 `.env` tanto para interpolar variables como para los servicios que usan `env_file`.
 Su configuración no depende de `.env.local`.
 
+Billing usa `billing-db` → `billing-migrate` → `billing` en el PostgreSQL compartido.
+Configurar los nuevos valores `BILLING_*` del ejemplo **sin reemplazar el `.env`
+existente**. No se publican 4060, 4061 ni 5432: el API privado va por Gateway y
+solo `/billing/webhooks/mercadopago` va de Caddy al listener HMAC 4061.
+El procedimiento, backups, rollback y pruebas están en
+[docs/billing-production.md](docs/billing-production.md).
+
 ```bash
 cp .env.prod.example .env
 scripts/deploy.sh --check
@@ -248,6 +257,7 @@ migraciones. El script evita ese estado:
    falla (y aborta el deploy) si falta una variable obligatoria marcada con
    `${VAR:?...}`, como `TOTP_ENCRYPTION_KEY`.
    Verifica que messaging aplique sus migraciones al arrancar.
+   Verifica los targets/migraciones/seed de Billing y que Gateway incluya su proxy.
 3. **Build y up:** `docker compose -f docker-compose.prod.yml up -d --build --remove-orphans`.
    Cada imagen guarda el commit en el label `org.opencontainers.image.revision`
    (el script exporta `GIT_SHA_<REPO>`).
@@ -255,6 +265,8 @@ migraciones. El script evita ese estado:
    (`*-migrate`, backfill) terminen con 0. Timeout: `--timeout` o
    `DEPLOY_HEALTH_TIMEOUT` (600 s por defecto). Si alguno no llega, muestra sus
    últimos logs (`DEPLOY_LOG_LINES`, 80 por defecto) y sale con error, sin bajar nada.
+   Valida y recarga Caddy para aplicar las rutas del archivo montado aun cuando
+   su contenedor no fue recreado.
 5. **Commits.** Compara el label de cada contenedor con el HEAD de su repo y avisa
    si no coinciden.
 6. **Resumen:** repo, rama, commit desplegado y servicios.
@@ -286,6 +298,7 @@ Cada servicio con base aplica sus migraciones antes de atender tráfico:
 | users | PostgreSQL (`discordia`) | `alembic upgrade head` en su `entrypoint.sh` |
 | servers | PostgreSQL (`discordia_servers`) | job `servers-migrate` (`prisma migrate deploy`) antes de `servers` |
 | notifications | PostgreSQL (`discordia_notifications`) | job `notifications-migrate` (crea la base + `prisma migrate deploy`) |
+| billing | PostgreSQL (`discordia_billing`, rol restringido) | `billing-db` idempotente y job `billing-migrate` (migraciones Prisma + seed), antes del runtime |
 | messaging | Cassandra | el propio servicio al arrancar: `db/schema.cql` + `db/migrations/` (ver `db/README.md` de messaging) |
 
 En producción ya no existe `messaging-migrate`: messaging crea el keyspace, aplica

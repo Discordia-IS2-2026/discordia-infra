@@ -1,0 +1,31 @@
+# Test-only override: always use a unique disposable project and fake credentials.
+services:
+  postgres:
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql/data
+  users:
+    env_file: !reset []
+  gateway:
+    env_file: !reset []
+    depends_on: !override
+      redis:
+        condition: service_healthy
+  caddy:
+    env_file: !reset []
+    environment:
+      # HTTP only in the isolated test network; never requests public certificates.
+      API_DOMAIN: http://api.billing.test
+      WS_DOMAIN: http://ws.billing.test
+      NOTIF_DOMAIN: http://notif.billing.test
+    ports: !reset []
+    networks:
+      discordia:
+        aliases:
+          - api.billing.test
+          - ws.billing.test
+          - notif.billing.test
+networks:
+  discordia:
+    # No runtime can contact Mercado Pago or any other external service.
+    internal: true

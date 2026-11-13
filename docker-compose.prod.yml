@@ -350,6 +350,89 @@ services:
       retries: 12
       # Incluye aplicar el schema y las migraciones de Cassandra (db/README.md de messaging).
       start_period: 60s
+  # Reuse local provisioning, including for already initialized PostgreSQL volumes.
+  billing-db:
+    image: postgres:16
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BILLING_DB_PASSWORD: ${BILLING_DB_PASSWORD:?Falta BILLING_DB_PASSWORD en .env}
+    volumes:
+      - ./scripts/provision-billing-db.sh:/provision-billing-db.sh:ro
+    entrypoint: ["sh", "/provision-billing-db.sh"]
+    networks:
+      - discordia
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  billing-migrate:
+    build:
+      context: ../discordia-billing
+      target: migrations
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_BILLING:-unknown}
+    environment:
+      DATABASE_URL: ${BILLING_DATABASE_URL:?Falta BILLING_DATABASE_URL en .env}
+    networks:
+      - discordia
+    depends_on:
+      billing-db:
+        condition: service_completed_successfully
+    restart: "no"
+
+  billing:
+    build:
+      context: ../discordia-billing
+      target: runtime
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_BILLING:-unknown}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "4060"
+      LOG_LEVEL: info
+      DATABASE_URL: ${BILLING_DATABASE_URL:?Falta BILLING_DATABASE_URL en .env}
+      MERCADOPAGO_ACCESS_TOKEN: ${BILLING_MERCADOPAGO_ACCESS_TOKEN:?Falta BILLING_MERCADOPAGO_ACCESS_TOKEN en .env}
+      MERCADOPAGO_BACK_URL: ${BILLING_MERCADOPAGO_BACK_URL:?Falta BILLING_MERCADOPAGO_BACK_URL en .env}
+      MERCADOPAGO_TIMEOUT_MS: ${BILLING_MERCADOPAGO_TIMEOUT_MS:-10000}
+      # Never silently downgrade signed production callbacks to unsigned IPN.
+      MERCADOPAGO_NOTIFICATIONS_MODE: webhook
+      MERCADOPAGO_NOTIFICATIONS_SECRET: ${BILLING_MERCADOPAGO_NOTIFICATIONS_SECRET:?Falta BILLING_MERCADOPAGO_NOTIFICATIONS_SECRET en .env}
+      MERCADOPAGO_COLLECTOR_ID: ${BILLING_MERCADOPAGO_COLLECTOR_ID:?Falta BILLING_MERCADOPAGO_COLLECTOR_ID en .env}
+      MERCADOPAGO_LIVE_MODE: ${BILLING_MERCADOPAGO_LIVE_MODE:?Falta BILLING_MERCADOPAGO_LIVE_MODE en .env}
+      NOTIFICATIONS_PORT: "4061"
+    # Only Gateway/Caddy route traffic: neither listener is published on the host.
+    expose:
+      - "4060"
+      - "4061"
+    networks:
+      - discordia
+    depends_on:
+      postgres:
+        condition: service_healthy
+      billing-migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          Promise.all([
+          fetch('http://127.0.0.1:4060/readyz', {signal: AbortSignal.timeout(4000)}),
+          fetch('http://127.0.0.1:4061/billing/webhooks/mercadopago', {signal: AbortSignal.timeout(4000)})
+          ]).then(([api, webhook]) => process.exit(api.ok && webhook.status === 405 ? 0 : 1))
+          .catch(() => process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
   notifications-migrate:
     build:
       context: ../discordia-notifications
@@ -534,6 +617,7 @@ services:
       NOTIFICATIONS_SERVICE_URL: http://notifications:4040
       VOICE_SERVICE_URL: http://voice:4040
       PRESENCE_SERVICE_URL: http://presence:4050
+      BILLING_SERVICE_URL: http://billing:4060
 
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}

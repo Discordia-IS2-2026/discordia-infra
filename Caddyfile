@@ -14,6 +14,11 @@
         reverse_proxy voice:4040
     }
 
+    # Exact path: keep query, body and HMAC headers. Other Billing routes use JWT.
+    handle /billing/webhooks/mercadopago {
+        reverse_proxy billing:4061
+    }
+
     handle {
         reverse_proxy gateway:3000
     }

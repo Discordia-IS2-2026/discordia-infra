@@ -58,7 +58,9 @@ main() {
     step "Verificando .env y compose (sin pull)"
     check_env
     check_compose
+    check_billing_configuration
     check_messaging_migrations
+    check_billing_artifacts
     print_summary "check"
     info "Modo --check: no se hizo pull ni se tocaron contenedores."
     return 0
@@ -70,7 +72,9 @@ main() {
   step "3/6 Verificando .env, compose y migraciones"
   check_env
   check_compose
+  check_billing_configuration
   check_messaging_migrations
+  check_billing_artifacts
 
   step "4/6 Build y up (docker compose up -d --build --remove-orphans)"
   export_revisions
@@ -78,6 +82,10 @@ main() {
 
   step "5/6 Esperando a que todos los servicios estén healthy (timeout ${HEALTH_TIMEOUT}s)"
   wait_healthy
+
+  # A changed bind-mounted Caddyfile does not reload a running Caddy.
+  compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+  compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 
   step "6/6 Verificando el commit de cada imagen"
   verify_revisions
@@ -269,6 +277,36 @@ check_messaging_migrations() {
 
 # --- 4-6. Build, salud y commits -------------------------------------------------
 
+check_billing_configuration() {
+  local url secret collector live back
+  url="$(env_value BILLING_DATABASE_URL)"
+  # Never let a typo run Billing migrations as the PostgreSQL administrator or
+  # against another database. Password interpolation in .env remains supported.
+  [[ "$url" =~ ^postgres(ql)?://billing:[^/@[:space:]]+@postgres:5432/discordia_billing(\?.*)?$ ]] ||
+    die "BILLING_DATABASE_URL debe usar billing@postgres:5432/discordia_billing (password percent-encoded)."
+  secret="$(env_value BILLING_MERCADOPAGO_NOTIFICATIONS_SECRET)"
+  [[ ${#secret} -ge 32 && ! "$secret" =~ [[:space:]] ]] ||
+    die "el secret HMAC de Billing debe tener al menos 32 caracteres sin espacios."
+  collector="$(env_value BILLING_MERCADOPAGO_COLLECTOR_ID)"
+  [[ "$collector" =~ ^[0-9]{1,30}$ ]] || die "el collector ID de Billing debe ser numérico."
+  live="$(env_value BILLING_MERCADOPAGO_LIVE_MODE)"
+  [[ "$live" == true || "$live" == false ]] || die "BILLING_MERCADOPAGO_LIVE_MODE debe ser true o false."
+  back="$(env_value BILLING_MERCADOPAGO_BACK_URL)"
+  [[ "$back" == https://* && ! "$back" =~ [[:space:]] ]] || die "el retorno de Billing debe ser HTTPS."
+}
+
+check_billing_artifacts() {
+  local dir="$ROOT_DIR/discordia-billing" gateway="$ROOT_DIR/discordia-gateway"
+  [[ -f "$dir/Dockerfile" && -d "$dir/prisma/migrations" && -f "$dir/src/seed.ts" ]] ||
+    die "discordia-billing: faltan Dockerfile, migraciones o seed; no se tocaron contenedores."
+  grep -qiE '^FROM .* AS migrations$' "$dir/Dockerfile" ||
+    die "discordia-billing: falta el target migrations del Dockerfile."
+  [[ -f scripts/provision-billing-db.sh ]] || die "falta el aprovisionamiento de Billing."
+  grep -q 'BILLING_SERVICE_URL' "$gateway/src/config.ts" &&
+    grep -q 'billingProxy' "$gateway/src/app.ts" ||
+    die "el Gateway seleccionado no integra Billing; publicar su proxy en la rama de deploy antes de continuar."
+}
+
 export_revisions() {
   local i var
   for i in "${!REPOS[@]}"; do
@@ -396,5 +434,6 @@ print_summary() {
   done
 }
 
-main "$@"
-exit $?
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

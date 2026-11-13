@@ -1,6 +1,6 @@
 # Billing local: PostgreSQL compartido y credenciales separadas
 
-Estado: aceptado para integración local. Producción no se modifica en esta iteración.
+Estado: aceptado para integración local; extendido a la configuración productiva.
 
 Infra usa una instancia PostgreSQL 16 con bases independientes para Users, Servers
 y Notifications. Billing seguirá ese patrón, con la base `discordia_billing` y el
@@ -33,4 +33,13 @@ Separar esas credenciales queda pendiente, sin cambiar sus bases en esta entrega
 La API 4060 no se publica al host: se consume mediante Gateway con JWT e identidad
 inyectada. El callback 4061 se publica solo en loopback para un túnel de desarrollo,
 con autenticación propia. Gateway rechaza `/billing/webhooks` incluso con JWT.
-No se modifica Caddy ni se presenta ngrok como despliegue de producción.
+En producción no se publica ninguno de los dos puertos: Caddy enruta solamente
+la ruta exacta del webhook a 4061, manteniendo HMAC obligatorio, y Gateway sirve
+la API privada. Se reutilizan el mismo script idempotente y la instancia/volumen
+existentes. El manifiesto rastrea los SHAs del runtime y el job de migración;
+deploy.sh valida y recarga Caddy para activar rutas de un archivo ya montado.
+No se añade una dependencia RabbitMQ sin publisher activo. La deuda de permisos
+administrativos de los servicios anteriores también aplica en producción.
+
+Esta extensión no despliega ni migra datos existentes automáticamente. Operación,
+activación y rollback en [Billing en producción](../billing-production.md).

@@ -1,0 +1,183 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { writeFixture } from "./billing-production-fixture.mjs";
+
+const infra = new URL("../", import.meta.url);
+const temporary = mkdtempSync(join(tmpdir(), "discordia-billing-config-"));
+const fixture = join(temporary, "fixture.env");
+writeFixture(fixture);
+const baseArgs = [
+  "compose",
+  "--env-file",
+  fixture,
+  "-f",
+  "docker-compose.prod.yml",
+  "-f",
+  "test/billing-prod-compose.yml",
+];
+// Drop parent Compose/Billing overrides; use only fake values from the fixture.
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(
+    ([key]) =>
+      !/^(BILLING_|POSTGRES_|COMPOSE_|GIT_SHA_|JWT_SECRET$|TOTP_ENCRYPTION_KEY$)/.test(
+        key,
+      ),
+  ),
+);
+const config = JSON.parse(
+  execFileSync(
+    "docker",
+    [...baseArgs, "--profile", "*", "config", "--format", "json"],
+    {
+      cwd: infra,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  ),
+);
+test.after(() => rmSync(temporary, { recursive: true, force: true }));
+
+test("Billing reuses the shared PostgreSQL and orders provisioning, migration/seed and runtime", () => {
+  const { services: s } = config;
+  assert.equal(s["billing-db"].image, s.postgres.image);
+  assert.equal(s["billing-db"].environment.PGHOST, "postgres");
+  assert.equal(
+    s["billing-db"].depends_on.postgres.condition,
+    "service_healthy",
+  );
+  assert.equal(
+    s["billing-migrate"].depends_on["billing-db"].condition,
+    "service_completed_successfully",
+  );
+  assert.equal(
+    s.billing.depends_on["billing-migrate"].condition,
+    "service_completed_successfully",
+  );
+  assert.equal(s["billing-migrate"].build.target, "migrations");
+  assert.equal(s.billing.build.target, "runtime");
+  const url = new URL(s.billing.environment.DATABASE_URL);
+  assert.equal(url.hostname, "postgres");
+  assert.equal(url.username, "billing");
+  assert.equal(url.pathname, "/discordia_billing");
+  assert.equal(s["billing-migrate"].environment.DATABASE_URL, url.toString());
+  assert.equal(
+    s.billing.build.labels["org.opencontainers.image.revision"],
+    "unknown",
+  );
+  assert.ok(s.billing.healthcheck.test.join(" ").includes("/readyz"));
+  assert.ok(
+    s.billing.healthcheck.test
+      .join(" ")
+      .includes("4061/billing/webhooks/mercadopago"),
+  );
+});
+
+test("only the exact webhook bypasses Gateway and no Billing/PostgreSQL port is published", () => {
+  const { services: s } = config;
+  for (const name of ["billing", "billing-db", "billing-migrate", "postgres"])
+    assert.equal(s[name].ports?.length ?? 0, 0);
+  assert.equal(
+    s.gateway.environment.BILLING_SERVICE_URL,
+    "http://billing:4060",
+  );
+  assert.equal(s.billing.environment.MERCADOPAGO_NOTIFICATIONS_MODE, "webhook");
+  assert.equal(s.billing.environment.POSTGRES_PASSWORD, undefined);
+  assert.equal(
+    s["billing-migrate"].environment.MERCADOPAGO_ACCESS_TOKEN,
+    undefined,
+  );
+  // Billing is not a startup dependency of the rest of the public API.
+  assert.equal(s.caddy.depends_on.billing, undefined);
+  assert.equal(s.gateway.depends_on.billing, undefined);
+  // Assert against the real production Caddyfile, not a test route copy.
+  const caddy = readFileSync(new URL("../Caddyfile", import.meta.url), "utf8");
+  assert.match(
+    caddy,
+    /handle \/billing\/webhooks\/mercadopago \{\s*reverse_proxy billing:4061\s*\}/,
+  );
+  assert.doesNotMatch(
+    caddy,
+    /billing:4060|handle_path \/billing|\/billing\/webhooks\/mercadopago\*/,
+  );
+  assert.match(caddy, /handle \{\s*reverse_proxy gateway:3000/);
+});
+
+test("missing production secrets fail Compose validation, not a degraded unauthenticated start", () => {
+  for (const variable of [
+    "BILLING_DB_PASSWORD",
+    "BILLING_DATABASE_URL",
+    "BILLING_MERCADOPAGO_ACCESS_TOKEN",
+    "BILLING_MERCADOPAGO_NOTIFICATIONS_SECRET",
+    "BILLING_MERCADOPAGO_COLLECTOR_ID",
+    "BILLING_MERCADOPAGO_BACK_URL",
+    "BILLING_MERCADOPAGO_LIVE_MODE",
+  ]) {
+    assert.throws(() =>
+      execFileSync("docker", [...baseArgs, "config", "--quiet"], {
+        cwd: infra,
+        env: { ...env, [variable]: "" },
+        stdio: ["ignore", "pipe", "pipe"],
+      }),
+    );
+  }
+});
+
+test("deployment tracks both Billing image revisions and reloads Caddy after health checks", () => {
+  const manifest = readFileSync(
+    new URL("../deploy/branches.conf", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    manifest,
+    /^discordia-billing\s+dev\s+billing-migrate billing$/m,
+  );
+  const script = readFileSync(
+    new URL("../scripts/deploy.sh", import.meta.url),
+    "utf8",
+  );
+  assert.ok(
+    script.indexOf("  wait_healthy\n") <
+      script.indexOf("  compose exec -T caddy caddy validate"),
+  );
+  assert.ok(
+    script.indexOf("caddy caddy validate") <
+      script.indexOf("caddy caddy reload"),
+  );
+  execFileSync("bash", ["-n", "scripts/deploy.sh"], { cwd: infra });
+  execFileSync(
+    "bash",
+    [
+      "-c",
+      'source scripts/deploy.sh; ROOT_DIR="$(dirname "$PWD")"; check_billing_artifacts',
+    ],
+    { cwd: infra },
+  );
+});
+
+test("deploy rejects an administrative or foreign Billing database URL before provisioning", () => {
+  const command =
+    'source scripts/deploy.sh; ENV_FILE="$1"; check_billing_configuration';
+  execFileSync("bash", ["-c", command, "test", fixture], {
+    cwd: infra,
+    env,
+    stdio: "pipe",
+  });
+  for (const url of [
+    "postgresql://discordia:password@postgres:5432/discordia_billing",
+    "postgresql://billing:password@postgres:5432/discordia_servers",
+    "postgresql://billing:password@external:5432/discordia_billing",
+  ]) {
+    assert.throws(() =>
+      execFileSync("bash", ["-c", command, "test", fixture], {
+        cwd: infra,
+        env: { ...env, BILLING_DATABASE_URL: url },
+        stdio: "pipe",
+      }),
+    );
+  }
+});
