@@ -19,6 +19,8 @@ export function writeFixture(destination) {
     NOTIF_DOMAIN: "http://notif.billing.test",
     TOTP_ENCRYPTION_KEY: "RLu6qLfNtcHaFHBcDAyXLtk0hkqRERefUa9UBPtxmrM=",
     JWT_SECRET: "isolated_jwt_not_a_real_secret",
+    MUSIC_BOT_EMAIL: "musicbot@example.invalid",
+    MUSIC_BOT_PASSWORD: "IsolatedTest123",
   };
   const example = readFileSync(
     new URL("../.env.prod.example", import.meta.url),

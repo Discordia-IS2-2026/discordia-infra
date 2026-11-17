@@ -116,6 +116,8 @@ test("missing production secrets fail Compose validation, not a degraded unauthe
     "BILLING_MERCADOPAGO_COLLECTOR_ID",
     "BILLING_MERCADOPAGO_BACK_URL",
     "BILLING_MERCADOPAGO_LIVE_MODE",
+    "MUSIC_BOT_EMAIL",
+    "MUSIC_BOT_PASSWORD",
   ]) {
     assert.throws(() =>
       execFileSync("docker", [...baseArgs, "config", "--quiet"], {
