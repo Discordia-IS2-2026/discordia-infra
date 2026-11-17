@@ -89,7 +89,7 @@ consultas Premium a través del Gateway; luego elimina solo ese proyecto de prue
 Clonar los repositorios como carpetas hermanas de `discordia-infra`:
 `discordia-gateway`, `discordia-users`, `discordia-media`, `discordia-servers`,
 `discordia-messaging` y `discordia-notifications`. Para activar voz también se
-necesita `discordia-voice`.
+necesita `discordia-voice`; para el bot de música, `discordia-music`.
 
 Desde `discordia-infra`:
 
