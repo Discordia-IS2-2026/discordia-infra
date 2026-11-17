@@ -221,6 +221,11 @@ Variables específicas en `.env.local` (o en el `.env` que uses):
 | `MUSIC_BOT_EMAIL` | Email de la cuenta; se registra sola si no existe. |
 | `MUSIC_BOT_PASSWORD` | Password del bot (mínimo 8, mayúscula, minúscula y número). |
 | `MUSIC_BOT_INVITE_CODE` | Opcional: invita al bot a ese servidor al arrancar. |
+| `MUSIC_YTDLP_DIR` | Opcional: directorio del host con `cookies.txt` para YouTube (default `./secrets/ytdlp`). |
+
+En local, YouTube suele andar sin más porque la IP es residencial; si la red lo
+bloquea, el procedimiento es el mismo que en producción (abajo, "YouTube desde el
+servidor").
 
 También se puede iniciar todo desde `discordia-music` con `./scripts/dev-up.sh`,
 que prepara esas variables y usa el mismo override.
@@ -292,6 +297,31 @@ hay que activarlo (`COMPOSE_PROFILES=voice`) igual que para el resto de la voz.
 La Web lo invita con **Invitar bot de música**: crea la invitación y llama
 `POST /music/join` por el Gateway. Si el bot no está disponible, el modal muestra
 el código para configurarlo como `MUSIC_BOT_INVITE_CODE` y reiniciarlo.
+
+#### YouTube desde el servidor
+
+Desde la IP del EC2, YouTube responde `Sign in to confirm you're not a bot` a
+`yt-dlp` sin sesión iniciada: el bot entra al canal de voz pero no puede resolver
+ni reproducir nada. Se destraba con cookies de una cuenta descartable (o un proxy
+residencial).
+
+Las cookies van en un archivo que **no se commitea**:
+
+```bash
+mkdir -p ~/discordia/discordia-infra/secrets/ytdlp
+# copiar ahí cookies.txt en formato Netscape (ver discordia-music/docs/youtube.md)
+chmod 600 ~/discordia/discordia-infra/secrets/ytdlp/cookies.txt
+sudo docker compose -f docker-compose.prod.yml up -d --force-recreate music
+```
+
+El compose monta `${MUSIC_YTDLP_DIR:-./secrets/ytdlp}` en `/data/ytdlp` (sólo
+lectura) y exporta `YTDLP_COOKIES_FILE=/data/ytdlp/cookies.txt`. Si el archivo no
+existe el bot igual arranca y lo avisa en el log. Las cookies caducan cada
+algunas semanas: se reemplaza el archivo y se reinicia el servicio, sin rebuild.
+Alternativa paga: `YTDLP_PROXY=socks5://…` en `.env`.
+
+Procedimiento completo (crear la cuenta, exportar, renovar, diagnosticar) en
+[`discordia-music/docs/youtube.md`](../discordia-music/docs/youtube.md).
 
 ## Deploy
 
