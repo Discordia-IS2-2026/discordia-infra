@@ -15,6 +15,8 @@
 #   MUSIC_BOT_EMAIL      email de la cuenta del bot (se registra sola si no existe)
 #   MUSIC_BOT_PASSWORD   password (>=8, con mayúscula, minúscula y número)
 #   MUSIC_BOT_INVITE_CODE  opcional: invita al bot a ese servidor al arrancar
+#   MUSIC_YTDLP_DIR      opcional: directorio con cookies.txt de YouTube (default ./secrets/ytdlp)
+#   YTDLP_PROXY          opcional: proxy para yt-dlp si YouTube bloquea por IP
 #
 # El bot corre con network_mode: host para que el WebRTC de LiveKit funcione en una
 # sola máquina: habla con el resto por localhost (puertos ya publicados por el base).
@@ -44,6 +46,13 @@ services:
       BOT_EMAIL: ${MUSIC_BOT_EMAIL}
       BOT_PASSWORD: ${MUSIC_BOT_PASSWORD}
       BOT_INVITE_CODE: ${MUSIC_BOT_INVITE_CODE:-}
+      # YouTube pide sesión desde IPs de datacenter ("Sign in to confirm you're
+      # not a bot"): cookies de una cuenta descartable, o un proxy.
+      YTDLP_COOKIES_FILE: /data/ytdlp/cookies.txt
+      YTDLP_PROXY: ${YTDLP_PROXY:-}
+      YTDLP_EXTRACTOR_ARGS: ${YTDLP_EXTRACTOR_ARGS:-}
+    volumes:
+      - ${MUSIC_YTDLP_DIR:-./secrets/ytdlp}:/data/ytdlp:ro
     depends_on:
       gateway:
         condition: service_started
