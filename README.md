@@ -89,7 +89,7 @@ consultas Premium a través del Gateway; luego elimina solo ese proyecto de prue
 Clonar los repositorios como carpetas hermanas de `discordia-infra`:
 `discordia-gateway`, `discordia-users`, `discordia-media`, `discordia-servers`,
 `discordia-messaging` y `discordia-notifications`. Para activar voz también se
-necesita `discordia-voice`.
+necesita `discordia-voice`; para el bot de música, `discordia-music`.
 
 Desde `discordia-infra`:
 
@@ -120,6 +120,7 @@ dominios o certificados. Los puertos se publican en `127.0.0.1` por defecto:
 | Servers | http://localhost:4020 |
 | Messaging / Socket.IO | http://localhost:4030 |
 | Notifications | http://localhost:4040 |
+| Bot de música (override) | http://localhost:4055 |
 | RabbitMQ Web STOMP | ws://localhost:15674/ws |
 | RabbitMQ Management | http://localhost:15672 |
 | MinIO / consola | http://localhost:9000 / http://localhost:9001 |
@@ -200,6 +201,37 @@ Desactivar un perfil no detiene contenedores existentes. Para detener voz:
 docker compose --env-file .env.local --profile voice stop voice livekit
 ```
 
+### Bot de música opcional
+
+El bot de `discordia-music` vive en un override aparte para no obligar a todos a
+construirlo: `docker-compose.music.yml`. Corre con `network_mode: host` para que
+el WebRTC de LiveKit funcione en una sola máquina y alcanza el resto del stack
+por `localhost`; el gateway lo encuentra en `http://host.docker.internal:4055`.
+
+```bash
+docker compose --env-file .env.local -f docker-compose.yml \
+  -f docker-compose.music.yml --profile voice up -d --build
+```
+
+Variables específicas en `.env.local` (o en el `.env` que uses):
+
+| Variable | Uso |
+| --- | --- |
+| `MUSIC_BOT_NAME` | Nombre de la cuenta del bot (default `MusicBot`). |
+| `MUSIC_BOT_EMAIL` | Email de la cuenta; se registra sola si no existe. |
+| `MUSIC_BOT_PASSWORD` | Password del bot (mínimo 8, mayúscula, minúscula y número). |
+| `MUSIC_BOT_INVITE_CODE` | Opcional: invita al bot a ese servidor al arrancar. |
+
+También se puede iniciar todo desde `discordia-music` con `./scripts/dev-up.sh`,
+que prepara esas variables y usa el mismo override.
+
+Con el bot levantado, la Web puede agregarlo a un servidor con la acción
+**Invitar bot de música** de la barra lateral: crea una invitación con tu usuario
+y llama `POST /music/join` por el gateway. Si el bot no está corriendo, el modal
+muestra el código para configurarlo como `MUSIC_BOT_INVITE_CODE` y reiniciarlo.
+El gateway propaga `INTERNAL_SERVICE_TOKEN` como `x-internal-token`; el bot lo
+valida solo si está configurado, así que en local puede quedar vacío.
+
 ## Producción
 
 `.env.example` y `.env.prod.example` contienen la misma configuración de producción,
@@ -228,6 +260,38 @@ Para activar voz con LiveKit Cloud, completar las cuatro variables `LIVEKIT_*`
 y establecer `COMPOSE_PROFILES=voice` en `.env`, o agregar `--profile voice` al
 comando de Compose. Configurar en LiveKit Cloud el webhook
 `https://<API_DOMAIN>/voice/webhooks/livekit`.
+
+### Bot de música en producción
+
+El compose de producción incluye el servicio `music` (`../discordia-music`) y el
+Gateway lo alcanza por `http://music:4055`; no se publica ningún puerto extra. Se
+levanta con el comando habitual:
+
+```bash
+sudo docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Antes hay que completar en `.env` las credenciales de la cuenta del bot:
+
+```dotenv
+MUSIC_BOT_NAME=MusicBot
+MUSIC_BOT_EMAIL=musicbot@tu-dominio
+MUSIC_BOT_PASSWORD=UNA_CONTRASEÑA_PROPIA
+# Opcional: invitación para unirlo a un servidor al arrancar.
+MUSIC_BOT_INVITE_CODE=
+```
+
+`MUSIC_BOT_EMAIL` y `MUSIC_BOT_PASSWORD` son obligatorias: `docker compose config`
+falla si faltan, para no levantar un bot sin cuenta. La cuenta se registra sola
+la primera vez y conserva la contraseña en arranques siguientes. Si se usa
+`scripts/deploy.sh`, `deploy/branches.conf` ya incluye `discordia-music`, por lo
+que también hace pull, build y verificación de esa imagen.
+
+El bot arranca aunque el perfil `voice` esté inactivo, pero para reproducir audio
+hay que activarlo (`COMPOSE_PROFILES=voice`) igual que para el resto de la voz.
+La Web lo invita con **Invitar bot de música**: crea la invitación y llama
+`POST /music/join` por el Gateway. Si el bot no está disponible, el modal muestra
+el código para configurarlo como `MUSIC_BOT_INVITE_CODE` y reiniciarlo.
 
 ## Deploy
 
