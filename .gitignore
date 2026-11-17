@@ -3,3 +3,5 @@ dist/
 .env
 .env.local
 .env.prod
+# Cookies y otros secretos que se montan en los contenedores (no van al repo).
+secrets/
