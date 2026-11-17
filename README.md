@@ -120,6 +120,7 @@ dominios o certificados. Los puertos se publican en `127.0.0.1` por defecto:
 | Servers | http://localhost:4020 |
 | Messaging / Socket.IO | http://localhost:4030 |
 | Notifications | http://localhost:4040 |
+| Bot de música (override) | http://localhost:4055 |
 | RabbitMQ Web STOMP | ws://localhost:15674/ws |
 | RabbitMQ Management | http://localhost:15672 |
 | MinIO / consola | http://localhost:9000 / http://localhost:9001 |
@@ -199,6 +200,37 @@ Desactivar un perfil no detiene contenedores existentes. Para detener voz:
 ```bash
 docker compose --env-file .env.local --profile voice stop voice livekit
 ```
+
+### Bot de música opcional
+
+El bot de `discordia-music` vive en un override aparte para no obligar a todos a
+construirlo: `docker-compose.music.yml`. Corre con `network_mode: host` para que
+el WebRTC de LiveKit funcione en una sola máquina y alcanza el resto del stack
+por `localhost`; el gateway lo encuentra en `http://host.docker.internal:4055`.
+
+```bash
+docker compose --env-file .env.local -f docker-compose.yml \
+  -f docker-compose.music.yml --profile voice up -d --build
+```
+
+Variables específicas en `.env.local` (o en el `.env` que uses):
+
+| Variable | Uso |
+| --- | --- |
+| `MUSIC_BOT_NAME` | Nombre de la cuenta del bot (default `MusicBot`). |
+| `MUSIC_BOT_EMAIL` | Email de la cuenta; se registra sola si no existe. |
+| `MUSIC_BOT_PASSWORD` | Password del bot (mínimo 8, mayúscula, minúscula y número). |
+| `MUSIC_BOT_INVITE_CODE` | Opcional: invita al bot a ese servidor al arrancar. |
+
+También se puede iniciar todo desde `discordia-music` con `./scripts/dev-up.sh`,
+que prepara esas variables y usa el mismo override.
+
+Con el bot levantado, la Web puede agregarlo a un servidor con la acción
+**Invitar bot de música** de la barra lateral: crea una invitación con tu usuario
+y llama `POST /music/join` por el gateway. Si el bot no está corriendo, el modal
+muestra el código para configurarlo como `MUSIC_BOT_INVITE_CODE` y reiniciarlo.
+El gateway propaga `INTERNAL_SERVICE_TOKEN` como `x-internal-token`; el bot lo
+valida solo si está configurado, así que en local puede quedar vacío.
 
 ## Producción
 
