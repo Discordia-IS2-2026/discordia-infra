@@ -261,6 +261,38 @@ y establecer `COMPOSE_PROFILES=voice` en `.env`, o agregar `--profile voice` al
 comando de Compose. Configurar en LiveKit Cloud el webhook
 `https://<API_DOMAIN>/voice/webhooks/livekit`.
 
+### Bot de música en producción
+
+El compose de producción incluye el servicio `music` (`../discordia-music`) y el
+Gateway lo alcanza por `http://music:4055`; no se publica ningún puerto extra. Se
+levanta con el comando habitual:
+
+```bash
+sudo docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Antes hay que completar en `.env` las credenciales de la cuenta del bot:
+
+```dotenv
+MUSIC_BOT_NAME=MusicBot
+MUSIC_BOT_EMAIL=musicbot@tu-dominio
+MUSIC_BOT_PASSWORD=UNA_CONTRASEÑA_PROPIA
+# Opcional: invitación para unirlo a un servidor al arrancar.
+MUSIC_BOT_INVITE_CODE=
+```
+
+`MUSIC_BOT_EMAIL` y `MUSIC_BOT_PASSWORD` son obligatorias: `docker compose config`
+falla si faltan, para no levantar un bot sin cuenta. La cuenta se registra sola
+la primera vez y conserva la contraseña en arranques siguientes. Si se usa
+`scripts/deploy.sh`, `deploy/branches.conf` ya incluye `discordia-music`, por lo
+que también hace pull, build y verificación de esa imagen.
+
+El bot arranca aunque el perfil `voice` esté inactivo, pero para reproducir audio
+hay que activarlo (`COMPOSE_PROFILES=voice`) igual que para el resto de la voz.
+La Web lo invita con **Invitar bot de música**: crea la invitación y llama
+`POST /music/join` por el Gateway. Si el bot no está disponible, el modal muestra
+el código para configurarlo como `MUSIC_BOT_INVITE_CODE` y reiniciarlo.
+
 ## Deploy
 
 En el servidor (EC2), todos los repos son carpetas hermanas en `~/discordia/` y el
