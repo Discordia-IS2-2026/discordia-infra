@@ -182,6 +182,18 @@ services:
       # Cuentas de servicio: su access token lleva "bot": true y voz las deja estar en
       # varios canales a la vez (el bot de musica, uno por servidor). Por defecto, la del bot.
       BOT_ACCOUNT_EMAILS: ${BOT_ACCOUNT_EMAILS:-${MUSIC_BOT_EMAIL:-}}
+      # Actividad "escuchando en Spotify". Apagada por defecto: para probarla, crear la
+      # app en developer.spotify.com, registrar SPOTIFY_REDIRECT_URI tal cual y poner
+      # SPOTIFY_ENABLED=true con el client id/secret en el .env.
+      SPOTIFY_ENABLED: ${SPOTIFY_ENABLED:-false}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
+      # Spotify no acepta "localhost" como redirect URI: va por 127.0.0.1 al gateway.
+      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-http://127.0.0.1:3000/users/connections/spotify/callback}
+      # Clave Fernet de desarrollo para el refresh token de Spotify (distinta de la de TOTP).
+      SPOTIFY_TOKEN_ENCRYPTION_KEY: ${SPOTIFY_TOKEN_ENCRYPTION_KEY:-5ZTnuxUV7ssYaxtwIooVBuvUIcYeyuJfw5DmUXjREEY=}
+      # /internal/spotify/* (lo llama presence). Vacío: no se exige.
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       TEST_POSTGRES_DB: discordia_users_test
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:8000:8000"
@@ -427,6 +439,11 @@ services:
       REDIS_URL: redis://redis:6379
       # CA2: segundos sin actividad antes de pasar a ausente (milisegundos en el servicio).
       PRESENCE_IDLE_TIMEOUT_MS: ${PRESENCE_IDLE_TIMEOUT_MS:-300000}
+      # Actividad de Spotify: presence pide los tokens a users y sondea Spotify.
+      # Si users tiene SPOTIFY_ENABLED=false no hay conexiones y el sondeo no hace nada.
+      USERS_SERVICE_URL: http://users:8000
+      SPOTIFY_ACTIVITY_ENABLED: ${SPOTIFY_ACTIVITY_ENABLED:-true}
+      SPOTIFY_POLL_INTERVAL_MS: ${SPOTIFY_POLL_INTERVAL_MS:-30000}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4050:4050"
     depends_on:
