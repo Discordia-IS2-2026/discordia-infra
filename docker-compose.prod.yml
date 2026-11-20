@@ -149,6 +149,15 @@ services:
       # 2FA: obligatoria. Con :? docker compose (y por lo tanto deploy.sh, en su
       # `compose config`) falla con este mensaje si falta o esta vacia.
       TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?Falta TOTP_ENCRYPTION_KEY en .env (clave Fernet del 2FA de users; ver .env.prod.example)}
+
+      # Actividad "escuchando en Spotify" (opcional, apagada por defecto). Con
+      # SPOTIFY_ENABLED=true users no arranca si falta alguna de las otras cuatro.
+      SPOTIFY_ENABLED: ${SPOTIFY_ENABLED:-false}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
+      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-}
+      SPOTIFY_TOKEN_ENCRYPTION_KEY: ${SPOTIFY_TOKEN_ENCRYPTION_KEY:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
     expose:
       - "8000"
     networks:
@@ -528,6 +537,8 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       REDIS_URL: redis://redis:6379
+      USERS_SERVICE_URL: http://users:8000
+      SPOTIFY_ACTIVITY_ENABLED: ${SPOTIFY_ACTIVITY_ENABLED:-true}
     expose:
       - "4050"
     networks:
