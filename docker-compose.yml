@@ -179,6 +179,9 @@ services:
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-discordiainge2@gmail.com}
       FRONTEND_BASE_URL: ${LOCAL_FRONTEND_BASE_URL:-http://localhost:5173}
       GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
+      # Cuentas de servicio: su access token lleva "bot": true y voz las deja estar en
+      # varios canales a la vez (el bot de musica, uno por servidor). Por defecto, la del bot.
+      BOT_ACCOUNT_EMAILS: ${BOT_ACCOUNT_EMAILS:-${MUSIC_BOT_EMAIL:-}}
       TEST_POSTGRES_DB: discordia_users_test
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:8000:8000"
