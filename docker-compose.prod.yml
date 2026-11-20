@@ -619,6 +619,15 @@ services:
       BOT_EMAIL: ${MUSIC_BOT_EMAIL:?falta MUSIC_BOT_EMAIL en .env}
       BOT_PASSWORD: ${MUSIC_BOT_PASSWORD:?falta MUSIC_BOT_PASSWORD en .env}
       BOT_INVITE_CODE: ${MUSIC_BOT_INVITE_CODE:-}
+
+      # YouTube pide sesión desde IPs de datacenter ("Sign in to confirm you're
+      # not a bot"). Las cookies de una cuenta descartable viven en
+      # secrets/ytdlp/cookies.txt y se montan abajo, de sólo lectura.
+      YTDLP_COOKIES_FILE: /data/ytdlp/cookies.txt
+      YTDLP_PROXY: ${YTDLP_PROXY:-}
+      YTDLP_EXTRACTOR_ARGS: ${YTDLP_EXTRACTOR_ARGS:-}
+    volumes:
+      - ${MUSIC_YTDLP_DIR:-./secrets/ytdlp}:/data/ytdlp:ro
     expose:
       - "4055"
     networks:
