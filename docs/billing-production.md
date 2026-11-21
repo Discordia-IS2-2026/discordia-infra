@@ -20,7 +20,8 @@ para las pruebas y ejecutar los comandos de activación solo en una ventana acor
   El worker de notificaciones, renovaciones y cancelaciones corre dentro del mismo
   proceso, con sus leases persistentes existentes; no hay worker adicional.
 - Gateway usa `BILLING_SERVICE_URL=http://billing:4060`, exige JWT e inyecta identidad.
-  Caddy solo desvía la ruta **exacta** `/billing/webhooks/mercadopago` a `billing:4061`.
+  Caddy desvía solo las rutas **exactas** `/billing/webhooks/mercadopago` y
+  `/billing/webhooks/mercadopago/points` a `billing:4061`.
   No quita prefijos ni reescribe body, query, `X-Signature` o `X-Request-Id`.
   El resto de `/billing/*` pasa por Gateway. El listener público no sirve el API privado.
 - No hay `ports` en Billing ni PostgreSQL. `expose` no publica puertos al host.
@@ -31,6 +32,11 @@ para las pruebas y ejecutar los comandos de activación solo en una ventana acor
   No se añade RabbitMQ: Billing todavía no tiene un relay/publisher activo.
 - Gateway y Caddy no dependen del arranque de Billing: una caída de Premium no debe
   impedir arrancar el resto de la API. El deploy sí exige que Billing esté healthy.
+
+Puntos comparte esa misma base/rol y el proceso de Billing; no agrega servicios ni
+bases. Su configuración es opt-in, con aplicación/token/HMAC independientes de
+Premium. [Variables, workers, límites Redis y despliegue de Puntos](billing-points.md).
+El healthcheck verifica también la ruta de Puntos cuando está habilitada.
 
 No apuntar a la base independiente de Billing ni importar automáticamente sus
 pagos o suscripciones. Su volumen y datos permanecen intactos. No ejecutar ambos
@@ -145,8 +151,8 @@ docker compose -f docker-compose.prod.yml exec caddy caddy validate --config /et
 
 ## Rollback
 
-No hay downgrade automático ni borrado de datos. Las cinco migraciones actuales
-son aditivas para una base nueva. Después de aceptar nuevas operaciones, **no
+No hay downgrade automático ni borrado de datos. Aplicar las migraciones de la
+versión de Billing seleccionada mediante `migrate deploy`. Después de aceptar nuevas operaciones, **no
 restaurar un backup antiguo sobre pagos/períodos nuevos** para volver código atrás.
 
 - Fallo de configuración/aprovisionamiento: corregir `.env` o permisos y repetir

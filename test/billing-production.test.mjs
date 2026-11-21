@@ -105,6 +105,72 @@ test("only the exact webhook bypasses Gateway and no Billing/PostgreSQL port is 
     /billing:4060|handle_path \/billing|\/billing\/webhooks\/mercadopago\*/,
   );
   assert.match(caddy, /handle \{\s*reverse_proxy gateway:3000/);
+  assert.match(
+    caddy,
+    /handle \/billing\/webhooks\/mercadopago\/points \{\s*reverse_proxy billing:4061\s*\}/,
+  );
+});
+
+test("Points use independent credentials, the same DB and shared Redis quota, never CLI writes", () => {
+  const s = config.services;
+  const e = s.billing.environment;
+  assert.equal(e.BILLING_POINTS_ENABLED, "true");
+  assert.equal(e.POINTS_CHECKOUT_ENABLED, "true");
+  assert.equal(e.POINTS_INTENT_TTL_MINUTES, "30");
+  assert.notEqual(
+    e.MERCADOPAGO_POINTS_ACCESS_TOKEN,
+    e.MERCADOPAGO_ACCESS_TOKEN,
+  );
+  assert.notEqual(
+    e.MERCADOPAGO_POINTS_NOTIFICATIONS_SECRET,
+    e.MERCADOPAGO_NOTIFICATIONS_SECRET,
+  );
+  assert.equal(e.MERCADOPAGO_POINTS_LIVE_MODE, "false");
+  assert.equal(e.POINTS_CLI_ALLOW_WRITES, undefined);
+  assert.equal(s.gateway.environment.REDIS_URL, "redis://redis:6379");
+  assert.equal(
+    s.gateway.environment.POINT_PURCHASE_RATE_LIMIT_MAX_ATTEMPTS,
+    "5",
+  );
+  assert.equal(
+    s.gateway.environment.POINT_PURCHASE_RATE_LIMIT_WINDOW_SECONDS,
+    "60",
+  );
+  assert.equal(s.gateway.depends_on.redis.condition, "service_healthy");
+  assert.deepEqual(s.billing.entrypoint, ["sh", "/start-billing.sh"]);
+  assert.equal(
+    Object.keys(s).filter((name) => name.includes("postgres")).length,
+    1,
+  );
+});
+
+test("deploy validates enabled Points configuration but ignores disabled partial settings", () => {
+  const command =
+    'source scripts/deploy.sh; ENV_FILE="$1"; check_billing_configuration';
+  for (const override of [
+    { BILLING_MERCADOPAGO_POINTS_APPLICATION_ID: "" },
+    { BILLING_MERCADOPAGO_POINTS_NOTIFICATIONS_SECRET: "a".repeat(64) },
+    { BILLING_MERCADOPAGO_POINTS_ACCESS_TOKEN: "FAKE_NOT_A_PROVIDER_TOKEN" },
+    { BILLING_MERCADOPAGO_POINTS_BACK_URL: "http://example.invalid" },
+    { BILLING_MERCADOPAGO_POINTS_LIVE_MODE: "" },
+    { POINTS_CLI_ALLOW_WRITES: "true" },
+  ])
+    assert.throws(() =>
+      execFileSync("bash", ["-c", command, "test", fixture], {
+        cwd: infra,
+        env: { ...env, ...override },
+        stdio: "pipe",
+      }),
+    );
+  execFileSync("bash", ["-c", command, "test", fixture], {
+    cwd: infra,
+    env: {
+      ...env,
+      BILLING_POINTS_ENABLED: "false",
+      BILLING_MERCADOPAGO_POINTS_APPLICATION_ID: "bad",
+    },
+    stdio: "pipe",
+  });
 });
 
 test("missing production secrets fail Compose validation, not a degraded unauthenticated start", () => {

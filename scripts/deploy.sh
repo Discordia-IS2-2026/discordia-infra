@@ -293,6 +293,24 @@ check_billing_configuration() {
   [[ "$live" == true || "$live" == false ]] || die "BILLING_MERCADOPAGO_LIVE_MODE debe ser true o false."
   back="$(env_value BILLING_MERCADOPAGO_BACK_URL)"
   [[ "$back" == https://* && ! "$back" =~ [[:space:]] ]] || die "el retorno de Billing debe ser HTTPS."
+  local enabled="$(env_value BILLING_POINTS_ENABLED)" value key
+  [[ -z "$enabled" || "$enabled" == false || "$enabled" == true ]] || die "BILLING_POINTS_ENABLED debe ser true o false."
+  if [[ "$enabled" == true ]]; then
+    for key in ACCESS_TOKEN NOTIFICATIONS_SECRET COLLECTOR_ID APPLICATION_ID LIVE_MODE BACK_URL; do
+      value="$(env_value "BILLING_MERCADOPAGO_POINTS_$key")"
+      [[ -n "$value" && ! "$value" =~ [[:space:]] ]] || die "falta configuración válida de Puntos: $key (sin valores en logs)."
+      case "$key" in
+        ACCESS_TOKEN) [[ "$value" != "$(env_value BILLING_MERCADOPAGO_ACCESS_TOKEN)" ]] || die "Puntos y Premium requieren tokens independientes." ;;
+        NOTIFICATIONS_SECRET) [[ ${#value} -ge 32 && "$value" != "$secret" ]] || die "Puntos requiere HMAC propio de al menos 32 caracteres." ;;
+        COLLECTOR_ID|APPLICATION_ID) [[ "$value" =~ ^[0-9]{1,30}$ ]] || die "ID de Puntos inválido: $key." ;;
+        LIVE_MODE) [[ "$value" == true || "$value" == false ]] || die "LIVE_MODE de Puntos debe ser explícito." ;;
+        BACK_URL) [[ "$value" == https://* ]] || die "el retorno de Puntos debe ser HTTPS." ;;
+      esac
+    done
+    value="$(env_value BILLING_POINTS_CHECKOUT_ENABLED)"
+    [[ -z "$value" || "$value" == true || "$value" == false ]] || die "BILLING_POINTS_CHECKOUT_ENABLED inválido."
+  fi
+  [[ "$(env_value POINTS_CLI_ALLOW_WRITES)" != true ]] || die "No habilitar POINTS_CLI_ALLOW_WRITES en producción."
 }
 
 check_billing_artifacts() {
@@ -305,6 +323,12 @@ check_billing_artifacts() {
   grep -q 'BILLING_SERVICE_URL' "$gateway/src/config.ts" &&
     grep -q 'billingProxy' "$gateway/src/app.ts" ||
     die "el Gateway seleccionado no integra Billing; publicar su proxy en la rama de deploy antes de continuar."
+  [[ -f scripts/start-billing.sh && -f "$dir/src/modules/points/payments.service.ts" && -f "$dir/src/modules/points/public.controller.ts" ]] &&
+    grep -q 'points-max' "$dir/src/modules/points/seed.ts" &&
+    grep -q 'seedPointPackages' "$dir/src/bootstrap.ts" &&
+    grep -q 'billing-point-purchases' "$gateway/src/app.ts" &&
+    [[ -f "$gateway/src/pointPurchaseRateLimit.config.ts" ]] ||
+    die "Billing/Gateway de deploy no contienen catálogo automático, pagos y rate limiting de Puntos; integrar los commits antes de desplegar."
 }
 
 export_revisions() {

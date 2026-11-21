@@ -4,6 +4,11 @@
 
 ### Premium / Billing integrado (local)
 
+Puntos también está integrado en los Compose local/productivo: catálogo automático,
+misma base `discordia_billing`, credenciales MP independientes y rate limiting Redis.
+Ver [configuración y operación de Puntos](docs/billing-points.md) antes de habilitar
+`BILLING_POINTS_ENABLED` y `BILLING_POINTS_CHECKOUT_ENABLED` (ambos false por defecto).
+
 También se necesita el repositorio hermano `discordia-billing`. El Compose local
 incluye `billing-db` (aprovisionamiento), `billing-migrate` y `billing`. Reutiliza
 PostgreSQL y su volumen `pg_data`, con base `discordia_billing` y rol `billing`
@@ -248,7 +253,8 @@ Su configuración no depende de `.env.local`.
 Billing usa `billing-db` → `billing-migrate` → `billing` en el PostgreSQL compartido.
 Configurar los nuevos valores `BILLING_*` del ejemplo **sin reemplazar el `.env`
 existente**. No se publican 4060, 4061 ni 5432: el API privado va por Gateway y
-solo `/billing/webhooks/mercadopago` va de Caddy al listener HMAC 4061.
+solo las rutas exactas `/billing/webhooks/mercadopago` y
+`/billing/webhooks/mercadopago/points` van de Caddy al listener HMAC 4061.
 El procedimiento, backups, rollback y pruebas están en
 [docs/billing-production.md](docs/billing-production.md).
 
