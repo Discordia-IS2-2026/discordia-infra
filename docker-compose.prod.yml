@@ -329,6 +329,10 @@ services:
       REDIS_URL: redis://redis:6379
       SERVERS_SERVICE_URL: http://servers:4020
       USERS_SERVICE_URL: http://users:8000
+      # Adjuntos: valida los archivos contra media y los borra al eliminar el mensaje.
+      # La base pública tiene que ser igual a STORAGE_PUBLIC_BASE_URL.
+      MEDIA_SERVICE_URL: http://media:8001
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:?Falta MEDIA_PUBLIC_BASE_URL en .env (igual a STORAGE_PUBLIC_BASE_URL; ver .env.prod.example)}
 
       JWT_SECRET: ${JWT_SECRET}
       SKIP_MEMBERSHIP_CHECK: "false"

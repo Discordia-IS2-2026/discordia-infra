@@ -248,6 +248,10 @@ services:
       REDIS_URL: redis://redis:6379
       SERVERS_SERVICE_URL: http://servers:4020
       USERS_SERVICE_URL: http://users:8000
+      # Adjuntos: tamaño y tipo reales de los archivos, y borrado al eliminar el
+      # mensaje. La base pública tiene que ser la misma STORAGE_PUBLIC_BASE_URL de media.
+      MEDIA_SERVICE_URL: http://media:8001
+      MEDIA_PUBLIC_BASE_URL: ${LOCAL_STORAGE_PUBLIC_BASE_URL:-http://localhost:9000/discordia-media}
       ACTIVITY_SERVICE_TOKEN: ${ACTIVITY_SERVICE_TOKEN:-local-development-activity-token}
       JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
