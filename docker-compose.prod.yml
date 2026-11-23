@@ -158,6 +158,12 @@ services:
       SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-}
       SPOTIFY_TOKEN_ENCRYPTION_KEY: ${SPOTIFY_TOKEN_ENCRYPTION_KEY:-}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+
+      # Amigos: eventos al exchange discordia.users (outbox + relay) y consulta de
+      # bloqueos a messaging (falla cerrada con 503 si no responde).
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      RABBITMQ_USERS_EXCHANGE: discordia.users
+      MESSAGING_SERVICE_URL: http://messaging:4030
     expose:
       - "8000"
     networks:
@@ -339,6 +345,11 @@ services:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       ACTIVITY_SERVICE_TOKEN: ${ACTIVITY_SERVICE_TOKEN:?Falta ACTIVITY_SERVICE_TOKEN en .env}
 
+      # GIFs (GIPHY). Opcional: sin key, el picker de GIFs responde 503.
+      GIPHY_API_KEY: ${GIPHY_API_KEY:-}
+      GIPHY_RATING: ${GIPHY_RATING:-pg-13}
+      GIPHY_LANG: ${GIPHY_LANG:-es}
+
       PORT: "4030"
       HEALTH_PORT: "4031"
     expose:
@@ -494,6 +505,7 @@ services:
       RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
       RABBITMQ_SERVERS_EXCHANGE: discordia.servers
       RABBITMQ_VOICE_EXCHANGE: discordia.voice
+      RABBITMQ_USERS_EXCHANGE: discordia.users
 
       REDIS_URL: redis://redis:6379
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
