@@ -321,6 +321,8 @@ services:
       # Base de las URLs públicas de media: la misma que STORAGE_PUBLIC_BASE_URL de
       # media (mismo default). servers solo acepta íconos y banners bajo esta base.
       MEDIA_PUBLIC_BASE_URL: ${LOCAL_STORAGE_PUBLIC_BASE_URL:-http://localhost:9000/discordia-media}
+      # Emojis personalizados: valida el archivo real y borra el de una carga rechazada.
+      MEDIA_SERVICE_URL: http://media:8001
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4020:4020"
     expose:

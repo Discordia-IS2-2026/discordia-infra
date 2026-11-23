@@ -267,6 +267,8 @@ services:
       MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:?Falta MEDIA_PUBLIC_BASE_URL en .env (igual a STORAGE_PUBLIC_BASE_URL; ver .env.prod.example)}
       # Reportes: lee el mensaje reportado (GET /internal/messages/:id).
       MESSAGING_SERVICE_URL: http://messaging:4030
+      # Emojis personalizados: valida el archivo real y borra el de una carga rechazada.
+      MEDIA_SERVICE_URL: http://media:8001
     expose:
       - "4020"
       - "4022"
