@@ -195,6 +195,15 @@ services:
       # /internal/spotify/* (lo llama presence). Vacío: no se exige.
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       TEST_POSTGRES_DB: discordia_users_test
+      # Amigos: los cambios salen como eventos al exchange discordia.users (outbox +
+      # relay, ver discordia-users/docs/EVENTOS_RABBITMQ.md) y notifications los avisa
+      # por socket. Si RabbitMQ no esta, los eventos esperan en outbox_events.
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      RABBITMQ_USERS_EXCHANGE: discordia.users
+      # Bloqueos de DMs: users se los pregunta a messaging antes de crear o aceptar
+      # una solicitud. Sin depends_on: messaging ya depende de users, y si no responde
+      # la solicitud falla con 503 (no se crea).
+      MESSAGING_SERVICE_URL: http://messaging:4030
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:8000:8000"
     depends_on:
@@ -255,6 +264,10 @@ services:
       ACTIVITY_SERVICE_TOKEN: ${ACTIVITY_SERVICE_TOKEN:-local-development-activity-token}
       JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      # GIFs (GIPHY). Sin key, /gifs/* y los mensajes con gif responden 503.
+      GIPHY_API_KEY: ${GIPHY_API_KEY:-}
+      GIPHY_RATING: ${GIPHY_RATING:-pg-13}
+      GIPHY_LANG: ${GIPHY_LANG:-es}
       SKIP_MEMBERSHIP_CHECK: "false"
       PORT: 4030
       HEALTH_PORT: 4031
@@ -407,6 +420,7 @@ services:
       RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
       RABBITMQ_SERVERS_EXCHANGE: discordia.servers
       RABBITMQ_VOICE_EXCHANGE: discordia.voice
+      RABBITMQ_USERS_EXCHANGE: discordia.users
       REDIS_URL: redis://redis:6379
       # Web Push: opcionales; se configuran en .env.local.
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
