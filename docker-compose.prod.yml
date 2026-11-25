@@ -420,6 +420,9 @@ services:
       labels:
         org.opencontainers.image.revision: ${GIT_SHA_BILLING:-unknown}
     restart: unless-stopped
+    entrypoint: ["sh", "/start-billing.sh"]
+    volumes:
+      - ./scripts/start-billing.sh:/start-billing.sh:ro
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
@@ -434,6 +437,16 @@ services:
       MERCADOPAGO_NOTIFICATIONS_SECRET: ${BILLING_MERCADOPAGO_NOTIFICATIONS_SECRET:?Falta BILLING_MERCADOPAGO_NOTIFICATIONS_SECRET en .env}
       MERCADOPAGO_COLLECTOR_ID: ${BILLING_MERCADOPAGO_COLLECTOR_ID:?Falta BILLING_MERCADOPAGO_COLLECTOR_ID en .env}
       MERCADOPAGO_LIVE_MODE: ${BILLING_MERCADOPAGO_LIVE_MODE:?Falta BILLING_MERCADOPAGO_LIVE_MODE en .env}
+      BILLING_POINTS_ENABLED: ${BILLING_POINTS_ENABLED:-false}
+      POINTS_CHECKOUT_ENABLED: ${BILLING_POINTS_CHECKOUT_ENABLED:-false}
+      POINTS_INTENT_TTL_MINUTES: ${BILLING_POINTS_INTENT_TTL_MINUTES:-30}
+      MERCADOPAGO_POINTS_ACCESS_TOKEN: ${BILLING_MERCADOPAGO_POINTS_ACCESS_TOKEN:-}
+      MERCADOPAGO_POINTS_BACK_URL: ${BILLING_MERCADOPAGO_POINTS_BACK_URL:-}
+      MERCADOPAGO_POINTS_COLLECTOR_ID: ${BILLING_MERCADOPAGO_POINTS_COLLECTOR_ID:-}
+      MERCADOPAGO_POINTS_APPLICATION_ID: ${BILLING_MERCADOPAGO_POINTS_APPLICATION_ID:-}
+      MERCADOPAGO_POINTS_NOTIFICATIONS_SECRET: ${BILLING_MERCADOPAGO_POINTS_NOTIFICATIONS_SECRET:-}
+      MERCADOPAGO_POINTS_LIVE_MODE: ${BILLING_MERCADOPAGO_POINTS_LIVE_MODE:-}
+      MERCADOPAGO_POINTS_TIMEOUT_MS: ${BILLING_MERCADOPAGO_POINTS_TIMEOUT_MS:-10000}
       NOTIFICATIONS_PORT: "4061"
     # Only Gateway/Caddy route traffic: neither listener is published on the host.
     expose:
@@ -455,8 +468,11 @@ services:
         - >-
           Promise.all([
           fetch('http://127.0.0.1:4060/readyz', {signal: AbortSignal.timeout(4000)}),
-          fetch('http://127.0.0.1:4061/billing/webhooks/mercadopago', {signal: AbortSignal.timeout(4000)})
-          ]).then(([api, webhook]) => process.exit(api.ok && webhook.status === 405 ? 0 : 1))
+          fetch('http://127.0.0.1:4060/livez', {signal: AbortSignal.timeout(4000)}),
+          fetch('http://127.0.0.1:4061/billing/webhooks/mercadopago', {signal: AbortSignal.timeout(4000)}),
+          ...(process.env.BILLING_POINTS_ENABLED === 'true' ?
+          [fetch('http://127.0.0.1:4061/billing/webhooks/mercadopago/points', {signal: AbortSignal.timeout(4000)})] : [])
+          ]).then(([api, live, ...webhooks]) => process.exit(api.ok && live.ok && webhooks.every(r => r.status === 405) ? 0 : 1))
           .catch(() => process.exit(1))
       interval: 10s
       timeout: 5s
@@ -707,6 +723,8 @@ services:
       VOICE_SERVICE_URL: http://voice:4040
       PRESENCE_SERVICE_URL: http://presence:4050
       BILLING_SERVICE_URL: http://billing:4060
+      POINT_PURCHASE_RATE_LIMIT_MAX_ATTEMPTS: ${POINT_PURCHASE_RATE_LIMIT_MAX_ATTEMPTS:-5}
+      POINT_PURCHASE_RATE_LIMIT_WINDOW_SECONDS: ${POINT_PURCHASE_RATE_LIMIT_WINDOW_SECONDS:-60}
       MUSIC_SERVICE_URL: http://music:4055
 
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}

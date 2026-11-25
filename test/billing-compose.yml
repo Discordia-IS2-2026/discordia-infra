@@ -23,6 +23,10 @@ services:
   billing:
     ports: !reset []
     environment:
+      BILLING_POINTS_ENABLED: "false"
+      # Deliberately partial/stale: wrapper must ignore disabled Points.
+      MERCADOPAGO_POINTS_ACCESS_TOKEN: "FAKE_DORMANT_PARTIAL_TOKEN"
+      POINTS_INTENT_TTL_MINUTES: "invalid"
       DATABASE_URL: postgresql://billing:isolated_billing_test@postgres:5432/discordia_billing
       MERCADOPAGO_ACCESS_TOKEN: ""
       MERCADOPAGO_BACK_URL: ""
@@ -30,3 +34,6 @@ services:
       MERCADOPAGO_NOTIFICATIONS_SECRET: ""
       MERCADOPAGO_COLLECTOR_ID: ""
       MERCADOPAGO_LIVE_MODE: ""
+networks:
+  default:
+    internal: true

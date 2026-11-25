@@ -37,8 +37,18 @@ const assert=require('node:assert/strict');
   const benefits=await fetch(base+'/billing/me/premium/benefits',{headers});
   assert.equal(benefits.status,200);
   assert.deepEqual((await benefits.json()).data,{active:false,validUntil:null});
+  const packages=await fetch(base+'/billing/point-packages',{headers});
+  assert.equal(packages.status,200);
+  assert.deepEqual((await packages.json()).data.map(p=>[p.code,p.points,p.amountMinor]),[
+    ['points-basic','100','100000'],['points-large','1200','1000000'],['points-max','2600','2000000'],['points-popular','550','500000'],
+  ]);
+  assert.equal((await fetch(base+'/billing/point-packages')).status,401);
+  assert.equal((await fetch(base+'/billing/me/wallet',{headers})).status,200);
+  assert.equal((await fetch(base+'/billing/me/wallet/movements',{headers})).status,200);
+  assert.equal((await fetch(base+'/billing/me/point-purchases/11111111-1111-4111-8111-111111111111',{headers})).status,404);
   assert.equal((await fetch(base+'/billing/webhooks/mercadopago',{method:'POST'})).status,404);
-  console.log('PASS: real Gateway + Billing + restricted PostgreSQL, migrations, seed, JWT and read-only Premium queries');
+  assert.equal((await fetch(base+'/billing/webhooks/mercadopago/points',{method:'POST'})).status,404);
+  console.log('PASS: local Gateway + Billing + restricted DB, Premium and four Points packages, disabled partial configuration isolated');
 })().catch(()=>{console.error('Billing Compose integration failed');process.exitCode=1;});
 JS
 compose exec -T billing node -e "fetch('http://127.0.0.1:4060/readyz').then(r=>{if(r.status!==200)process.exit(1)})"

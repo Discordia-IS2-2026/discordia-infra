@@ -19,6 +19,10 @@
         reverse_proxy billing:4061
     }
 
+    handle /billing/webhooks/mercadopago/points {
+        reverse_proxy billing:4061
+    }
+
     handle {
         reverse_proxy gateway:3000
     }
