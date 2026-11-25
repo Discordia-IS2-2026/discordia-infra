@@ -78,8 +78,12 @@ test("staff adjustments require private Users and JWT, with an optional internal
   const withoutToken = { ...valid };
   delete withoutToken.INTERNAL_SERVICE_TOKEN;
   assert.equal(run(withoutToken).status, 0);
+  assert.equal(run({ ...valid, JWT_SECRET: "legacy-test-key" }).status, 0);
+  const withoutJwt = { ...valid };
+  delete withoutJwt.JWT_SECRET;
+  assert.notEqual(run(withoutJwt).status, 0);
   for (const invalid of [
-    { JWT_SECRET: "" }, { JWT_SECRET: "short" },
+    { JWT_SECRET: "" },
     { INTERNAL_SERVICE_TOKEN: "short" }, { INTERNAL_SERVICE_TOKEN: " ".repeat(32) },
     { USERS_SERVICE_URL: "https://example.invalid" },
     { BILLING_STAFF_POINTS_ENABLED: "typo" },

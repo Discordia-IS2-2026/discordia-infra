@@ -5,8 +5,8 @@ case "${BILLING_STAFF_POINTS_ENABLED:-false}" in
   true)
     staff_token=${INTERNAL_SERVICE_TOKEN:-}
     staff_jwt=${JWT_SECRET:-}
-    if [ "${#staff_jwt}" -lt 32 ]; then
-      echo 'Staff points require JWT_SECRET of at least 32 characters' >&2
+    if [ -z "$staff_jwt" ]; then
+      echo 'Staff points require JWT_SECRET' >&2
       exit 1
     fi
     if [ -n "$staff_token" ] && { [ "${#staff_token}" -lt 32 ] || case "$staff_token" in *[[:space:]]*) true ;; *) false ;; esac; }; then

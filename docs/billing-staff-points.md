@@ -22,10 +22,11 @@ mantiene JWT staff + revocación fail-closed; se confía además en la red priva
 No habilitar la variable global únicamente para ajustes: afecta otros flujos
 (Messaging/música requieren completar su envío). Si se decide configurarla,
 generarla con `openssl rand -hex 32`; no reutilizar credenciales de MP.
-JWT_SECRET también debe tener al menos 32 caracteres y ser idéntico en Users,
-Gateway y Billing. Una clave existente demasiado corta requiere planificar una
-rotación coordinada: no se cambia automáticamente ni se conservan necesariamente
-las sesiones anteriores. INTERNAL_SERVICE_TOKEN ya lo usan otros servicios; al
+JWT_SECRET debe estar definido, no vacío y ser idéntico en Users, Gateway y Billing.
+No se impone un mínimo de longitud para compatibilidad con sesiones existentes;
+se recomienda una clave aleatoria fuerte. Una rotación requiere coordinación:
+no se cambia automáticamente ni se conservan necesariamente las sesiones anteriores.
+INTERNAL_SERVICE_TOKEN ya lo usan otros servicios; al
 introducirlo o rotarlo, recrear todos sus consumidores (por ejemplo Presence), no
 solo Users. No hacer una rotación parcial en un stack activo.
 

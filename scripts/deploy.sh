@@ -336,7 +336,7 @@ check_staff_points_configuration() {
     [[ ${#token} -ge 32 && ! "$token" =~ [[:space:]] ]] ||
       die "INTERNAL_SERVICE_TOKEN configurado requiere al menos 32 caracteres sin espacios para ajustes staff."
   fi
-  [[ ${#jwt} -ge 32 ]] || die "JWT_SECRET requiere al menos 32 caracteres para ajustes staff."
+  [[ -n "$jwt" ]] || die "JWT_SECRET es obligatorio para ajustes staff."
   value="$(env_value BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA)"
   if [[ -n "$value" ]]; then
     [[ "$value" =~ ^[1-9][0-9]{0,9}$ ]] && ((10#$value <= 2147483647)) ||

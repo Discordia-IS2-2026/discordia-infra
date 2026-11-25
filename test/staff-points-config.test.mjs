@@ -26,7 +26,7 @@ for (const file of ["docker-compose.yml", "docker-compose.prod.yml"]) {
     for (const name of ["billing", "users", "gateway", "servers", "messaging"]) {
       assert.equal(s[name].environment.INTERNAL_SERVICE_TOKEN, "");
     }
-    assert.ok(s.billing.environment.JWT_SECRET.length >= 32);
+    assert.ok(s.billing.environment.JWT_SECRET.length > 0);
     assert.equal(s.billing.environment.USERS_SERVICE_URL, "http://users:8000");
   });
   test(`${file}: staff shares secrets/JWT and Redis, preserves DB and private topology`, () => {
@@ -84,9 +84,10 @@ test("production preflight rejects invalid staff configuration without revealing
   ], { cwd: infra, env: { ...env, ...extra }, stdio: "pipe" });
   assert.doesNotThrow(() => check({}));
   assert.doesNotThrow(() => check({ INTERNAL_SERVICE_TOKEN: "" }));
+  assert.doesNotThrow(() => check({ JWT_SECRET: "legacy-test-key" }));
   for (const extra of [
     { INTERNAL_SERVICE_TOKEN: "private_short_secret" }, { INTERNAL_SERVICE_TOKEN: " ".repeat(32) },
-    { JWT_SECRET: "private_short_secret" }, { BILLING_STAFF_POINTS_ENABLED: "yes" },
+    { JWT_SECRET: "" }, { BILLING_STAFF_POINTS_ENABLED: "yes" },
     { BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA: "0" }, { BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA: "2147483648" },
     { BILLING_STAFF_POINTS_USERS_TIMEOUT_MS: "10001" },
     { STAFF_POINT_ADJUSTMENT_RATE_LIMIT_MAX_ATTEMPTS: "0" },
