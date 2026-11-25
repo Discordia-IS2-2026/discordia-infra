@@ -29,7 +29,7 @@ const baseArgs = [
 const env = Object.fromEntries(
   Object.entries(process.env).filter(
     ([key]) =>
-      !/^(BILLING_|POSTGRES_|COMPOSE_|GIT_SHA_|JWT_SECRET$|TOTP_ENCRYPTION_KEY$)/.test(
+      !/^(BILLING_|POSTGRES_|COMPOSE_|GIT_SHA_|STAFF_POINT_ADJUSTMENT_|INTERNAL_SERVICE_TOKEN$|JWT_SECRET$|TOTP_ENCRYPTION_KEY$)/.test(
         key,
       ),
   ),
@@ -258,7 +258,7 @@ test("artifact preflight allows Premium alone but rejects enabled Points without
       ],
       {
         cwd: infra,
-        env: { ...env, BILLING_POINTS_ENABLED: enabled },
+        env: { ...env, BILLING_POINTS_ENABLED: enabled, BILLING_STAFF_POINTS_ENABLED: "false" },
         stdio: "pipe",
       },
     );

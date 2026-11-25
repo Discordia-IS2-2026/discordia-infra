@@ -61,3 +61,29 @@ test("enabled Points require complete configuration before launching Billing", (
   });
   assert.notEqual(run({ BILLING_POINTS_ENABLED: "typo" }).status, 0);
 });
+
+test("staff adjustments require private Users and both secrets; disabled staff preserves Premium", () => {
+  const valid = {
+    BILLING_STAFF_POINTS_ENABLED: "true",
+    BILLING_POINTS_ENABLED: "false",
+    JWT_SECRET: "isolated_jwt_secret_at_least_32_characters",
+    INTERNAL_SERVICE_TOKEN: "isolated_internal_secret_at_least_32_characters",
+    USERS_SERVICE_URL: "http://users:8000",
+  };
+  const ok = run(valid);
+  assert.equal(ok.status, 0);
+  assert.equal(JSON.parse(ok.stdout).premium, "fake-premium");
+  assert.equal(JSON.parse(ok.stdout).cli, null);
+  for (const invalid of [
+    { JWT_SECRET: "" }, { JWT_SECRET: "short" },
+    { INTERNAL_SERVICE_TOKEN: "" }, { INTERNAL_SERVICE_TOKEN: "short" },
+    { USERS_SERVICE_URL: "https://example.invalid" },
+    { BILLING_STAFF_POINTS_ENABLED: "typo" },
+  ]) {
+    const result = run({ ...valid, ...invalid });
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, "");
+    assert.doesNotMatch(result.stderr, /isolated_jwt_secret|isolated_internal_secret|fake-premium/);
+  }
+  assert.equal(run({ BILLING_STAFF_POINTS_ENABLED: "false", JWT_SECRET: "short" }).status, 0);
+});

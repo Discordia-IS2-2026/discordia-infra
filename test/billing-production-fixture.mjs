@@ -27,7 +27,9 @@ export function writeFixture(destination) {
     WS_DOMAIN: "http://ws.billing.test",
     NOTIF_DOMAIN: "http://notif.billing.test",
     TOTP_ENCRYPTION_KEY: "RLu6qLfNtcHaFHBcDAyXLtk0hkqRERefUa9UBPtxmrM=",
-    JWT_SECRET: "isolated_jwt_not_a_real_secret",
+    JWT_SECRET: "isolated_jwt_not_a_real_secret_at_least_32_chars",
+    INTERNAL_SERVICE_TOKEN: "isolated_internal_token_at_least_32_characters",
+    BILLING_STAFF_POINTS_ENABLED: "true",
     MUSIC_BOT_EMAIL: "musicbot@example.invalid",
     MUSIC_BOT_PASSWORD: "IsolatedTest123",
   };

@@ -1,5 +1,8 @@
 # Billing en producción
 
+Para ajustes administrativos de puntos, ver [configuración y seguridad staff](billing-staff-points.md).
+Incluye variables compartidas con Users, límites Gateway, preflight y validación sin movimientos reales.
+
 Esta configuración prepara el despliegue; no provisiona AWS, no crea recursos de
 Mercado Pago ni traslada datos de instalaciones independientes. Usar Docker local
 para las pruebas y ejecutar los comandos de activación solo en una ventana acordada.

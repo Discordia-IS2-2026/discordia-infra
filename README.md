@@ -2,6 +2,18 @@
 
 ## Desarrollo local
 
+### Ajustes administrativos de puntos
+
+Compose local y productivo incluyen la conexión privada Billing → Users,
+JWT compartido, revocación Redis y cuota Gateway de 5 ajustes/minuto por staff.
+Los ejemplos habilitan BILLING_STAFF_POINTS_ENABLED=true: completar antes
+INTERNAL_SERVICE_TOKEN (mínimo 32 caracteres) y verificar JWT_SECRET de al menos
+32 caracteres. Un `.env` anterior sin flag mantiene la función deshabilitada.
+No hay nuevas bases ni cambios de pagos. Users local queda solo en loopback y
+Caddy bloquea `/internal/*` en producción.
+
+Ver [configuración, pruebas y activación segura](docs/billing-staff-points.md).
+
 ### Premium / Billing integrado (local)
 
 Puntos también está integrado en los Compose local/productivo: catálogo automático,
