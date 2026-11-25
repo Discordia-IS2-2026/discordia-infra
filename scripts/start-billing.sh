@@ -5,8 +5,12 @@ case "${BILLING_STAFF_POINTS_ENABLED:-false}" in
   true)
     staff_token=${INTERNAL_SERVICE_TOKEN:-}
     staff_jwt=${JWT_SECRET:-}
-    if [ "${#staff_token}" -lt 32 ] || [ "${#staff_jwt}" -lt 32 ]; then
-      echo 'Staff points require INTERNAL_SERVICE_TOKEN and JWT_SECRET of at least 32 characters' >&2
+    if [ "${#staff_jwt}" -lt 32 ]; then
+      echo 'Staff points require JWT_SECRET of at least 32 characters' >&2
+      exit 1
+    fi
+    if [ -n "$staff_token" ] && { [ "${#staff_token}" -lt 32 ] || case "$staff_token" in *[[:space:]]*) true ;; *) false ;; esac; }; then
+      echo 'Configured INTERNAL_SERVICE_TOKEN requires at least 32 characters without whitespace' >&2
       exit 1
     fi
     [ "${USERS_SERVICE_URL:-}" = http://users:8000 ] || {

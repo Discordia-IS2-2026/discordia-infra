@@ -14,10 +14,14 @@ BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA=50000
 BILLING_STAFF_POINTS_USERS_TIMEOUT_MS=3000
 STAFF_POINT_ADJUSTMENT_RATE_LIMIT_MAX_ATTEMPTS=5
 STAFF_POINT_ADJUSTMENT_RATE_LIMIT_WINDOW_SECONDS=60
-INTERNAL_SERVICE_TOKEN=<secreto privado generado de al menos 32 caracteres>
+INTERNAL_SERVICE_TOKEN=
 ```
 
-Generar el secreto con `openssl rand -hex 32`; no reutilizar credenciales de MP.
+El secreto interno es opcional. Ausente/vacío, Billing omite el header y Users
+mantiene JWT staff + revocación fail-closed; se confía además en la red privada.
+No habilitar la variable global únicamente para ajustes: afecta otros flujos
+(Messaging/música requieren completar su envío). Si se decide configurarla,
+generarla con `openssl rand -hex 32`; no reutilizar credenciales de MP.
 JWT_SECRET también debe tener al menos 32 caracteres y ser idéntico en Users,
 Gateway y Billing. Una clave existente demasiado corta requiere planificar una
 rotación coordinada: no se cambia automáticamente ni se conservan necesariamente
@@ -49,7 +53,7 @@ de los tres servicios antes del despliegue; no se modifican ramas automáticamen
 ## Seguridad y contratos
 
 - Billing consulta `GET http://users:8000/internal/billing/users/:userId` con el
-  Bearer del actor y `x-internal-token` privado. Mantiene su verificación independiente
+  Bearer del actor y `x-internal-token` privado cuando esté configurado. Mantiene su verificación independiente
   del JWT y las transacciones/idempotencia de wallet; Infra no calcula saldos.
 - Users y Gateway usan `redis://redis:6379`, base lógica 0. Users escribe las marcas
   `password_revoked:<uuid>` que ambos verifican. No se agrega otro Redis.
@@ -83,7 +87,7 @@ compatible con Users. No se modifica código ni documentación de otros reposito
 Se conserva `postgres saludable -> billing-db -> billing-migrate + seed -> billing`.
 Gateway ya espera Users y Redis saludables. No se agrega dependencia dura de Users a
 Billing: si cae, se bloquea administración, no el proceso de Premium. El wrapper
-rechaza staff sin credenciales suficientes o con un origen distinto al privado;
+rechaza staff sin JWT suficiente, con un secreto interno configurado inválido o con un origen distinto al privado;
 Billing valida sus límites. Deshabilitar staff no activa funcionalidades dormidas.
 
 `/livez` y `/readyz` conservan su semántica. Readiness de Billing verifica DB, no
@@ -120,6 +124,7 @@ primero `scripts/deploy.sh --check`, con los commits en las ramas de despliegue.
 ```bash
 node --test test/billing-startup.test.mjs test/billing-production.test.mjs test/staff-points-config.test.mjs
 sh scripts/test-billing-compose.sh
+STAFF_POINTS_TEST_INTERNAL_TOKEN= sh scripts/test-billing-compose.sh
 sh scripts/test-billing-production.sh
 bash -n scripts/deploy.sh
 sh -n scripts/start-billing.sh scripts/test-billing-compose.sh

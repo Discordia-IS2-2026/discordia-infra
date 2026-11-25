@@ -79,8 +79,8 @@ const jwt = require('jsonwebtoken');
     assert.deepEqual((await r.json()).data,{userId:id,balance:'0',version:'0'});
   }
   const internal = 'http://users:8000/internal/billing/users/'+target;
-  assert.equal((await fetch(internal,{headers})).status,401);
-  assert.equal((await fetch(internal,{headers:{...headers,'x-internal-token':'wrong'}})).status,401);
+  assert.equal((await fetch(internal,{headers})).status,process.env.INTERNAL_SERVICE_TOKEN ? 401 : 200);
+  assert.equal((await fetch(internal,{headers:{...headers,'x-internal-token':'wrong'}})).status,process.env.INTERNAL_SERVICE_TOKEN ? 401 : 200);
   assert.equal((await fetch(internal,{headers:{...headers,'x-internal-token':process.env.INTERNAL_SERVICE_TOKEN}})).status,200);
   assert.equal((await fetch(base+'/internal/billing/users/'+target,{headers})).status,404);
   assert.equal((await fetch('http://billing:4060/billing/staff/users/'+target+'/wallet',{headers:{'x-user-id':actor,'x-user-role':'staff'}})).status,401);

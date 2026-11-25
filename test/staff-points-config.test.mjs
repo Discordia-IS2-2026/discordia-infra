@@ -20,6 +20,15 @@ const render = (file, extra = {}) => JSON.parse(execFileSync("docker", [
 ], { cwd: infra, env: { ...env, ...extra }, encoding: "utf8", stdio: "pipe" }));
 
 for (const file of ["docker-compose.yml", "docker-compose.prod.yml"]) {
+  test(`${file}: staff can be enabled without activating the global internal token`, () => {
+    const { services: s } = render(file, { INTERNAL_SERVICE_TOKEN: "" });
+    assert.equal(s.billing.environment.BILLING_STAFF_POINTS_ENABLED, "true");
+    for (const name of ["billing", "users", "gateway", "servers", "messaging"]) {
+      assert.equal(s[name].environment.INTERNAL_SERVICE_TOKEN, "");
+    }
+    assert.ok(s.billing.environment.JWT_SECRET.length >= 32);
+    assert.equal(s.billing.environment.USERS_SERVICE_URL, "http://users:8000");
+  });
   test(`${file}: staff shares secrets/JWT and Redis, preserves DB and private topology`, () => {
     const { services: s } = render(file, { LOCAL_BIND_ADDRESS: "0.0.0.0", POINTS_CLI_ALLOW_WRITES: "true" });
     const b = s.billing.environment;
@@ -74,8 +83,9 @@ test("production preflight rejects invalid staff configuration without revealing
     'source scripts/deploy.sh; ENV_FILE="$1"; check_billing_configuration', "test", fixture,
   ], { cwd: infra, env: { ...env, ...extra }, stdio: "pipe" });
   assert.doesNotThrow(() => check({}));
+  assert.doesNotThrow(() => check({ INTERNAL_SERVICE_TOKEN: "" }));
   for (const extra of [
-    { INTERNAL_SERVICE_TOKEN: "" }, { INTERNAL_SERVICE_TOKEN: "private_short_secret" },
+    { INTERNAL_SERVICE_TOKEN: "private_short_secret" }, { INTERNAL_SERVICE_TOKEN: " ".repeat(32) },
     { JWT_SECRET: "private_short_secret" }, { BILLING_STAFF_POINTS_ENABLED: "yes" },
     { BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA: "0" }, { BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA: "2147483648" },
     { BILLING_STAFF_POINTS_USERS_TIMEOUT_MS: "10001" },

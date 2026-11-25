@@ -62,7 +62,7 @@ test("enabled Points require complete configuration before launching Billing", (
   assert.notEqual(run({ BILLING_POINTS_ENABLED: "typo" }).status, 0);
 });
 
-test("staff adjustments require private Users and both secrets; disabled staff preserves Premium", () => {
+test("staff adjustments require private Users and JWT, with an optional internal token", () => {
   const valid = {
     BILLING_STAFF_POINTS_ENABLED: "true",
     BILLING_POINTS_ENABLED: "false",
@@ -74,9 +74,13 @@ test("staff adjustments require private Users and both secrets; disabled staff p
   assert.equal(ok.status, 0);
   assert.equal(JSON.parse(ok.stdout).premium, "fake-premium");
   assert.equal(JSON.parse(ok.stdout).cli, null);
+  assert.equal(run({ ...valid, INTERNAL_SERVICE_TOKEN: "" }).status, 0);
+  const withoutToken = { ...valid };
+  delete withoutToken.INTERNAL_SERVICE_TOKEN;
+  assert.equal(run(withoutToken).status, 0);
   for (const invalid of [
     { JWT_SECRET: "" }, { JWT_SECRET: "short" },
-    { INTERNAL_SERVICE_TOKEN: "" }, { INTERNAL_SERVICE_TOKEN: "short" },
+    { INTERNAL_SERVICE_TOKEN: "short" }, { INTERNAL_SERVICE_TOKEN: " ".repeat(32) },
     { USERS_SERVICE_URL: "https://example.invalid" },
     { BILLING_STAFF_POINTS_ENABLED: "typo" },
   ]) {
