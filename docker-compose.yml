@@ -247,6 +247,25 @@ services:
         condition: service_completed_successfully
     restart: "on-failure:3"
 
+  # Galería multimedia: indexa una sola vez los adjuntos que ya existían
+  # (discordia-messaging/docs/contracts/media-gallery.contract.md).
+  messaging-media-backfill:
+    build: ../discordia-messaging
+    command: ["node", "dist/jobs/backfill-media-gallery.js", "--once"]
+    environment:
+      NODE_ENV: production
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: 9042
+      CASSANDRA_KEYSPACE: discordia_messaging
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
+      JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
+    depends_on:
+      cassandra:
+        condition: service_healthy
+      messaging-migrate:
+        condition: service_completed_successfully
+    restart: "on-failure:3"
+
   messaging:
     build: ../discordia-messaging
     environment:

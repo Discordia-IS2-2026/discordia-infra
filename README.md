@@ -166,6 +166,15 @@ del primer backfill requiere la ejecución manual. Si dos despliegues apuntan a 
 misma base y arrancan a la vez, pueden indexar simultáneamente; las escrituras son
 idempotentes.
 
+`messaging-media-backfill` hace lo mismo para la galería multimedia del servidor
+(imágenes, videos y archivos ya enviados): corre una vez con `--once`, deja la marca
+`media-gallery-v1` en `message_search_jobs` y termina con `Exited (0)`. Los adjuntos
+nuevos se indexan al enviarse. Para forzarlo:
+
+```bash
+docker compose --env-file .env.local run --rm messaging-media-backfill node dist/jobs/backfill-media-gallery.js
+```
+
 ### Frontend
 
 Desde `discordia-web`, usar `.env.example` como referencia para su `.env` y

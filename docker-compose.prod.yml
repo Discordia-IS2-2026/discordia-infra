@@ -319,6 +319,30 @@ services:
         condition: service_healthy
     restart: "on-failure:3"
 
+  # Galería multimedia: indexa una sola vez los adjuntos que ya existían
+  # (discordia-messaging/docs/contracts/media-gallery.contract.md).
+  messaging-media-backfill:
+    build:
+      context: ../discordia-messaging
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_MESSAGING:-unknown}
+    command: ["node", "dist/jobs/backfill-media-gallery.js", "--once"]
+    environment:
+      NODE_ENV: production
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: "9042"
+      CASSANDRA_KEYSPACE: discordia_messaging
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
+      JWT_SECRET: ${JWT_SECRET}
+    networks:
+      - discordia
+    depends_on:
+      # messaging crea el schema y aplica sus migraciones al arrancar: el backfill
+      # espera a que esté healthy (antes esperaba a messaging-migrate).
+      messaging:
+        condition: service_healthy
+    restart: "on-failure:3"
+
   messaging:
     build:
       context: ../discordia-messaging
