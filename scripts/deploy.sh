@@ -323,12 +323,17 @@ check_billing_artifacts() {
   grep -q 'BILLING_SERVICE_URL' "$gateway/src/config.ts" &&
     grep -q 'billingProxy' "$gateway/src/app.ts" ||
     die "el Gateway seleccionado no integra Billing; publicar su proxy en la rama de deploy antes de continuar."
-  [[ -f scripts/start-billing.sh && -f "$dir/src/modules/points/payments.service.ts" && -f "$dir/src/modules/points/public.controller.ts" ]] &&
-    grep -q 'points-max' "$dir/src/modules/points/seed.ts" &&
-    grep -q 'seedPointPackages' "$dir/src/bootstrap.ts" &&
-    grep -q 'billing-point-purchases' "$gateway/src/app.ts" &&
-    [[ -f "$gateway/src/pointPurchaseRateLimit.config.ts" ]] ||
-    die "Billing/Gateway de deploy no contienen catálogo automático, pagos y rate limiting de Puntos; integrar los commits antes de desplegar."
+  [[ -f scripts/start-billing.sh ]] || die "falta el arranque seguro de Billing."
+  # Disabled Points must not prevent deploying the existing Premium integration.
+  # Enabling even just payment verification requires the complete Points release.
+  if [[ "$(env_value BILLING_POINTS_ENABLED)" == true ]]; then
+    [[ -f "$dir/src/modules/points/payments.service.ts" && -f "$dir/src/modules/points/public.controller.ts" ]] &&
+      grep -q 'points-max' "$dir/src/modules/points/seed.ts" &&
+      grep -q 'seedPointPackages' "$dir/src/bootstrap.ts" &&
+      grep -q 'billing-point-purchases' "$gateway/src/app.ts" &&
+      [[ -f "$gateway/src/pointPurchaseRateLimit.config.ts" ]] ||
+      die "Billing/Gateway de deploy no contienen catálogo automático, pagos y rate limiting de Puntos; integrar los commits antes de desplegar."
+  fi
 }
 
 export_revisions() {

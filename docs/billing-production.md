@@ -4,6 +4,61 @@ Esta configuración prepara el despliegue; no provisiona AWS, no crea recursos d
 Mercado Pago ni traslada datos de instalaciones independientes. Usar Docker local
 para las pruebas y ejecutar los comandos de activación solo en una ventana acordada.
 
+## Activación gradual de Puntos
+
+El Compose productivo ya incluye Premium y Puntos en el mismo proceso y base de
+Billing. No se necesita un nuevo servicio ni otra base. `.env.prod.example`
+mantiene ambos flags de Puntos en `false` hasta completar sus credenciales; no
+copiar el ejemplo sobre un `.env` existente ni deshabilitar verificadores con
+compras pendientes.
+
+Para activar Puntos, incorporar en las ramas de `deploy/branches.conf` tanto el
+código de Billing como el rate limiter de compras de Gateway. El preflight permite
+Premium con Puntos deshabilitado, pero rechaza habilitar Puntos si falta esa
+integración: pasar variables a un Gateway antiguo no implementa el limitador.
+Luego completar en el `.env` del servidor, sin versionarlo:
+
+```dotenv
+BILLING_POINTS_ENABLED=true
+BILLING_POINTS_CHECKOUT_ENABLED=true
+BILLING_POINTS_INTENT_TTL_MINUTES=30
+BILLING_MERCADOPAGO_POINTS_ACCESS_TOKEN=<token privado propio de Puntos>
+BILLING_MERCADOPAGO_POINTS_COLLECTOR_ID=<vendedor>
+BILLING_MERCADOPAGO_POINTS_APPLICATION_ID=<aplicación de Puntos>
+BILLING_MERCADOPAGO_POINTS_NOTIFICATIONS_SECRET=<secret HMAC propio>
+BILLING_MERCADOPAGO_POINTS_BACK_URL=https://TU-FRONTEND/points/return
+BILLING_MERCADOPAGO_POINTS_LIVE_MODE=<true o false según cuenta y pagos>
+BILLING_MERCADOPAGO_POINTS_TIMEOUT_MS=10000
+POINT_PURCHASE_RATE_LIMIT_MAX_ATTEMPTS=5
+POINT_PURCHASE_RATE_LIMIT_WINDOW_SECONDS=60
+```
+
+Los valores entre `<...>` son marcadores explicativos, no configuración válida.
+No reutilizar token ni secret de Premium. `LIVE_MODE=false` no transforma una
+cuenta real en una cuenta de prueba. Premium conserva sus variables y retorno
+`https://TU-FRONTEND/premium/success`; ninguna redirección confirma pagos.
+
+En Mercado Pago Developers, configurar manualmente las dos aplicaciones:
+
+- Premium: `https://TU-API/billing/webhooks/mercadopago`.
+- Puntos: `https://TU-API/billing/webhooks/mercadopago/points`.
+
+Ambas rutas exactas llegan por Caddy al listener HMAC 4061. Las demás APIs pasan
+por Gateway/JWT; no publicar 4060, 4061 ni PostgreSQL en el host productivo.
+Para pausar nuevas compras sin perder pagos en curso, mantener Puntos habilitado
+y poner únicamente `BILLING_POINTS_CHECKOUT_ENABLED=false`.
+
+Antes de desplegar, con las ramas y secretos ya preparados:
+
+```bash
+docker compose -f docker-compose.prod.yml config --quiet
+bash scripts/deploy.sh --check
+```
+
+Estos comandos no despliegan. Solo en una ventana autorizada ejecutar el deploy
+documentado más abajo. Mantener un backup protegido y las revisiones anteriores;
+no borrar volúmenes ni revertir migraciones para hacer rollback.
+
 ## Arquitectura y límites
 
 - `postgres` es la instancia compartida existente y conserva su volumen `pg_data`.

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  mkdirSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -217,13 +223,68 @@ test("deployment tracks both Billing image revisions and reloads Caddy after hea
       script.indexOf("caddy caddy reload"),
   );
   execFileSync("bash", ["-n", "scripts/deploy.sh"], { cwd: infra });
-  execFileSync(
-    "bash",
-    [
-      "-c",
-      'source scripts/deploy.sh; ROOT_DIR="$(dirname "$PWD")"; check_billing_artifacts',
-    ],
-    { cwd: infra },
+});
+
+test("artifact preflight allows Premium alone but rejects enabled Points without a compatible Gateway", () => {
+  // Never depend on the branch or secrets of sibling repositories for this test.
+  const root = join(temporary, "repositories");
+  const files = {
+    "discordia-billing/Dockerfile": "FROM node:24-alpine AS migrations\n",
+    "discordia-billing/src/seed.ts": "// fixture\n",
+    "discordia-billing/src/bootstrap.ts": "seedPointPackages\n",
+    "discordia-billing/src/modules/points/payments.service.ts": "// fixture\n",
+    "discordia-billing/src/modules/points/public.controller.ts": "// fixture\n",
+    "discordia-billing/src/modules/points/seed.ts": "points-max\n",
+    "discordia-gateway/src/config.ts": "BILLING_SERVICE_URL\n",
+    "discordia-gateway/src/app.ts": "billingProxy\n",
+  };
+  mkdirSync(join(root, "discordia-billing/prisma/migrations"), {
+    recursive: true,
+  });
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(root, path);
+    mkdirSync(join(target, ".."), { recursive: true });
+    writeFileSync(target, content);
+  }
+  const run = (enabled) =>
+    execFileSync(
+      "bash",
+      [
+        "-c",
+        'source scripts/deploy.sh; ROOT_DIR="$1"; ENV_FILE="$2"; check_billing_artifacts',
+        "test",
+        root,
+        fixture,
+      ],
+      {
+        cwd: infra,
+        env: { ...env, BILLING_POINTS_ENABLED: enabled },
+        stdio: "pipe",
+      },
+    );
+  assert.doesNotThrow(() => run("false"));
+  assert.throws(() => run("true"), /rate limiting de Puntos/);
+  writeFileSync(
+    join(root, "discordia-gateway/src/app.ts"),
+    "billingProxy\nbilling-point-purchases\n",
+  );
+  writeFileSync(
+    join(root, "discordia-gateway/src/pointPurchaseRateLimit.config.ts"),
+    "// fixture\n",
+  );
+  assert.doesNotThrow(() => run("true"));
+});
+
+test("production example keeps unconfigured Points disabled and returns checkout to Web", () => {
+  const example = readFileSync(
+    new URL("../.env.prod.example", import.meta.url),
+    "utf8",
+  );
+  assert.match(example, /^BILLING_POINTS_ENABLED=false$/m);
+  assert.match(example, /^BILLING_POINTS_CHECKOUT_ENABLED=false$/m);
+  assert.match(
+    example,
+    /^BILLING_MERCADOPAGO_POINTS_BACK_URL=https:\/\/[^\s]+\/points\/return$/m,
   );
 });
 

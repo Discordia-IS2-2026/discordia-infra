@@ -49,6 +49,10 @@ Agregar a `.env.local` o `.env` productivo, sin sobrescribir secretos existentes
 
 Nunca reutilizar token/HMAC Premium. Las variables Premium existentes no cambian.
 Para habilitar nuevas compras, ambos flags deben ser true y el grupo MP completo.
+El ejemplo productivo deja ambos flags en false para permitir preparar Premium
+antes de configurar Puntos. El preflight de artefactos solo exige los componentes
+específicos de Puntos cuando `BILLING_POINTS_ENABLED=true`; no omite esa comprobación
+al pausar únicamente nuevos checkouts.
 Para pausar solo nuevos checkouts, dejar `BILLING_POINTS_ENABLED=true` y checkout
 false: la verificación/webhooks de compras existentes siguen funcionando.
 **No apagar BILLING_POINTS_ENABLED con compras pendientes** sin un plan de recuperación.
