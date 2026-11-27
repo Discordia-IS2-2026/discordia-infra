@@ -1,6 +1,26 @@
 #!/bin/sh
 # Infra feature gate, not a payment implementation. Never print secret values.
 set -eu
+case "${BILLING_STAFF_POINTS_ENABLED:-false}" in
+  true)
+    staff_token=${INTERNAL_SERVICE_TOKEN:-}
+    staff_jwt=${JWT_SECRET:-}
+    if [ -z "$staff_jwt" ]; then
+      echo 'Staff points require JWT_SECRET' >&2
+      exit 1
+    fi
+    if [ -n "$staff_token" ] && { [ "${#staff_token}" -lt 32 ] || case "$staff_token" in *[[:space:]]*) true ;; *) false ;; esac; }; then
+      echo 'Configured INTERNAL_SERVICE_TOKEN requires at least 32 characters without whitespace' >&2
+      exit 1
+    fi
+    [ "${USERS_SERVICE_URL:-}" = http://users:8000 ] || {
+      echo 'Staff points require the private Users origin' >&2; exit 1;
+    }
+    unset staff_token staff_jwt
+    ;;
+  false) ;;
+  *) echo 'BILLING_STAFF_POINTS_ENABLED must be true or false' >&2; exit 1 ;;
+esac
 case "${BILLING_POINTS_ENABLED:-false}" in
   false)
     # Billing validates even partially configured providers. Ignore dormant point

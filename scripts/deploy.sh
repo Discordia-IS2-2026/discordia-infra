@@ -278,6 +278,7 @@ check_messaging_migrations() {
 # --- 4-6. Build, salud y commits -------------------------------------------------
 
 check_billing_configuration() {
+  check_staff_points_configuration
   local url secret collector live back
   url="$(env_value BILLING_DATABASE_URL)"
   # Never let a typo run Billing migrations as the PostgreSQL administrator or
@@ -313,6 +314,41 @@ check_billing_configuration() {
   [[ "$(env_value POINTS_CLI_ALLOW_WRITES)" != true ]] || die "No habilitar POINTS_CLI_ALLOW_WRITES en producción."
 }
 
+# Feature-specific checks: no values or secret material in errors.
+check_staff_points_configuration() {
+  local enabled token jwt value name maximum
+  enabled="$(env_value BILLING_STAFF_POINTS_ENABLED)"
+  [[ -z "$enabled" || "$enabled" == true || "$enabled" == false ]] ||
+    die "BILLING_STAFF_POINTS_ENABLED debe ser true o false."
+  for name in STAFF_POINT_ADJUSTMENT_RATE_LIMIT_MAX_ATTEMPTS STAFF_POINT_ADJUSTMENT_RATE_LIMIT_WINDOW_SECONDS; do
+    maximum=10000
+    [[ "$name" != *_WINDOW_SECONDS ]] || maximum=86400
+    value="$(env_value "$name")"
+    if [[ -n "$value" ]]; then
+      [[ "$value" =~ ^[1-9][0-9]{0,4}$ ]] && ((10#$value <= maximum)) ||
+        die "$name debe ser un entero positivo dentro del rango permitido."
+    fi
+  done
+  [[ "$enabled" == true ]] || return 0
+  token="$(env_value INTERNAL_SERVICE_TOKEN)"
+  jwt="$(env_value JWT_SECRET)"
+  if [[ -n "$token" ]]; then
+    [[ ${#token} -ge 32 && ! "$token" =~ [[:space:]] ]] ||
+      die "INTERNAL_SERVICE_TOKEN configurado requiere al menos 32 caracteres sin espacios para ajustes staff."
+  fi
+  [[ -n "$jwt" ]] || die "JWT_SECRET es obligatorio para ajustes staff."
+  value="$(env_value BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA)"
+  if [[ -n "$value" ]]; then
+    [[ "$value" =~ ^[1-9][0-9]{0,9}$ ]] && ((10#$value <= 2147483647)) ||
+      die "BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA debe estar entre 1 y 2147483647."
+  fi
+  value="$(env_value BILLING_STAFF_POINTS_USERS_TIMEOUT_MS)"
+  if [[ -n "$value" ]]; then
+    [[ "$value" =~ ^[1-9][0-9]{0,4}$ ]] && ((10#$value <= 10000)) ||
+      die "BILLING_STAFF_POINTS_USERS_TIMEOUT_MS debe estar entre 1 y 10000."
+  fi
+}
+
 check_billing_artifacts() {
   local dir="$ROOT_DIR/discordia-billing" gateway="$ROOT_DIR/discordia-gateway"
   [[ -f "$dir/Dockerfile" && -d "$dir/prisma/migrations" && -f "$dir/src/seed.ts" ]] ||
@@ -333,6 +369,16 @@ check_billing_artifacts() {
       grep -q 'billing-point-purchases' "$gateway/src/app.ts" &&
       [[ -f "$gateway/src/pointPurchaseRateLimit.config.ts" ]] ||
       die "Billing/Gateway de deploy no contienen catálogo automático, pagos y rate limiting de Puntos; integrar los commits antes de desplegar."
+  fi
+  if [[ "$(env_value BILLING_STAFF_POINTS_ENABLED)" == true ]]; then
+    [[ -f "$dir/src/modules/staff-points/staff-points.controller.ts" ]] &&
+      grep -q 'staffPoints' "$dir/src/bootstrap.ts" &&
+      [[ -f "$gateway/src/routes/billingStaff.ts" && -f "$gateway/src/middleware/staffSession.ts" ]] &&
+      grep -q 'billingStaffRouter' "$gateway/src/app.ts" &&
+      [[ -f "$gateway/src/staffPointAdjustmentRateLimit.config.ts" ]] &&
+      [[ -f "$ROOT_DIR/discordia-users/app/api/internal_billing.py" ]] &&
+      grep -q 'include_router(router_internal_billing)' "$ROOT_DIR/discordia-users/app/main.py" ||
+      die "Billing/Users/Gateway seleccionados no contienen el contrato y seguridad de ajustes staff; integrar los commits antes de desplegar."
   fi
 }
 

@@ -40,6 +40,7 @@ const jwt = require('jsonwebtoken');
 let stage = 'JWT';
 (async () => {
   const base = 'http://api.billing.test';
+  assert.equal((await fetch(base + '/internal/billing/users/22222222-2222-4222-8222-222222222222')).status, 404);
   const token = jwt.sign({ sub: 'f597a546-7de1-4d17-936e-06293cb1f814', rol: 'user', type: 'access' }, process.env.JWT_SECRET);
   const headers = { Host: 'api.billing.test', Authorization: 'Bearer ' + token, 'x-user-id': 'forged-owner' };
   assert.equal((await fetch(base + '/billing/plans', { headers: { Host: 'api.billing.test', 'x-user-id': 'forged-owner' } })).status, 401);

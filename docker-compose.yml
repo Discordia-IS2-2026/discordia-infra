@@ -98,6 +98,8 @@ services:
       BILLING_SERVICE_URL: http://billing:4060
       POINT_PURCHASE_RATE_LIMIT_MAX_ATTEMPTS: ${POINT_PURCHASE_RATE_LIMIT_MAX_ATTEMPTS:-5}
       POINT_PURCHASE_RATE_LIMIT_WINDOW_SECONDS: ${POINT_PURCHASE_RATE_LIMIT_WINDOW_SECONDS:-60}
+      STAFF_POINT_ADJUSTMENT_RATE_LIMIT_MAX_ATTEMPTS: ${STAFF_POINT_ADJUSTMENT_RATE_LIMIT_MAX_ATTEMPTS:-5}
+      STAFF_POINT_ADJUSTMENT_RATE_LIMIT_WINDOW_SECONDS: ${STAFF_POINT_ADJUSTMENT_RATE_LIMIT_WINDOW_SECONDS:-60}
       # Voz: el gateway rutea /voice (REST) y /voice-socket (WebSocket de presencia).
       VOICE_SERVICE_URL: http://voice:4040
       # Presencia de usuario: el gateway rutea /presence-socket (WebSocket).
@@ -207,7 +209,8 @@ services:
       # la solicitud falla con 503 (no se crea).
       MESSAGING_SERVICE_URL: http://messaging:4030
     ports:
-      - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:8000:8000"
+      # Debug only: /internal/billing must never follow the LAN bind of Gateway.
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -403,6 +406,12 @@ services:
       PORT: "4060"
       DATABASE_URL: ${BILLING_DATABASE_URL:-postgresql://billing:billing_local_only@postgres:5432/discordia_billing}
       MERCADOPAGO_ACCESS_TOKEN: ${BILLING_MERCADOPAGO_ACCESS_TOKEN:-}
+      BILLING_STAFF_POINTS_ENABLED: ${BILLING_STAFF_POINTS_ENABLED:-false}
+      JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      USERS_SERVICE_URL: http://users:8000
+      STAFF_POINTS_MAX_ABSOLUTE_DELTA: ${BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA:-50000}
+      STAFF_POINTS_USERS_TIMEOUT_MS: ${BILLING_STAFF_POINTS_USERS_TIMEOUT_MS:-3000}
       MERCADOPAGO_BACK_URL: ${BILLING_MERCADOPAGO_BACK_URL:-}
       MERCADOPAGO_NOTIFICATIONS_MODE: ${BILLING_MERCADOPAGO_NOTIFICATIONS_MODE:-}
       MERCADOPAGO_NOTIFICATIONS_SECRET: ${BILLING_MERCADOPAGO_NOTIFICATIONS_SECRET:-}
