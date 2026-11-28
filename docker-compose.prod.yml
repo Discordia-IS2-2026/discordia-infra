@@ -269,6 +269,8 @@ services:
       MESSAGING_SERVICE_URL: http://messaging:4030
       # Emojis personalizados: valida el archivo real y borra el de una carga rechazada.
       MEDIA_SERVICE_URL: http://media:8001
+      # Boosts: billing descuenta el precio en puntos (POST /internal/boosts/charges).
+      BILLING_SERVICE_URL: http://billing:4060
     expose:
       - "4020"
       - "4022"
@@ -460,6 +462,7 @@ services:
       USERS_SERVICE_URL: http://users:8000
       STAFF_POINTS_MAX_ABSOLUTE_DELTA: ${BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA:-50000}
       STAFF_POINTS_USERS_TIMEOUT_MS: ${BILLING_STAFF_POINTS_USERS_TIMEOUT_MS:-3000}
+      BOOST_PRICE_POINTS: ${BILLING_BOOST_PRICE_POINTS:-100}
       MERCADOPAGO_BACK_URL: ${BILLING_MERCADOPAGO_BACK_URL:?Falta BILLING_MERCADOPAGO_BACK_URL en .env}
       MERCADOPAGO_TIMEOUT_MS: ${BILLING_MERCADOPAGO_TIMEOUT_MS:-10000}
       # Never silently downgrade signed production callbacks to unsigned IPN.
