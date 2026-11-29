@@ -144,6 +144,10 @@ services:
       STORAGE_SECRET_KEY: discordia123
       STORAGE_BUCKET: discordia-media
       STORAGE_PUBLIC_BASE_URL: ${LOCAL_STORAGE_PUBLIC_BASE_URL:-http://localhost:9000/discordia-media}
+      # Límite de adjuntos por plan: al firmar una subida de más de 10 MB, media le
+      # pregunta a billing si el usuario es Premium (50 MB). Sin respuesta, rige 10 MB.
+      BILLING_SERVICE_URL: http://billing:4060
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:8001:8001"
     depends_on:

@@ -200,6 +200,9 @@ services:
       STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       STORAGE_BUCKET: ${STORAGE_BUCKET}
       STORAGE_PUBLIC_BASE_URL: ${STORAGE_PUBLIC_BASE_URL}
+      # Límite de adjuntos por plan: media le pregunta a billing si el usuario es Premium (50 MB).
+      BILLING_SERVICE_URL: http://billing:4060
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
     expose:
       - "8001"
     networks:
