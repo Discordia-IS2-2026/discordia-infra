@@ -369,6 +369,8 @@ services:
       # Adjuntos: valida los archivos contra media y los borra al eliminar el mensaje.
       # La base pública tiene que ser igual a STORAGE_PUBLIC_BASE_URL.
       MEDIA_SERVICE_URL: http://media:8001
+      BILLING_SERVICE_URL: http://billing:4060
+      BILLING_TIMEOUT_MS: "2000"
       MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:?Falta MEDIA_PUBLIC_BASE_URL en .env (igual a STORAGE_PUBLIC_BASE_URL; ver .env.prod.example)}
 
       JWT_SECRET: ${JWT_SECRET}

@@ -48,6 +48,17 @@ const config = JSON.parse(
 );
 test.after(() => rmSync(temporary, { recursive: true, force: true }));
 
+test("Messaging checks Premium through private Billing without a startup availability dependency", () => {
+  const { messaging, billing, gateway, media } = config.services;
+  assert.equal(messaging.environment.BILLING_SERVICE_URL, "http://billing:4060");
+  assert.equal(messaging.environment.BILLING_TIMEOUT_MS, "2000");
+  assert.ok(messaging.environment.INTERNAL_SERVICE_TOKEN);
+  for (const service of [billing, gateway, media]) {
+    assert.equal(service.environment.INTERNAL_SERVICE_TOKEN, messaging.environment.INTERNAL_SERVICE_TOKEN);
+  }
+  assert.equal(messaging.depends_on.billing, undefined);
+});
+
 test("Billing reuses the shared PostgreSQL and orders provisioning, migration/seed and runtime", () => {
   const { services: s } = config;
   assert.equal(s["billing-db"].image, s.postgres.image);
