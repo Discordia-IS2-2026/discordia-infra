@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Verificar sintaxis de scripts Shell
+        run: |
+          for script in scripts/*.sh; do
+            case "$(head -n 1 "$script")" in
+              *bash) bash -n "$script" ;;
+              *) sh -n "$script" ;;
+            esac
+          done
+
+      - name: Verificar sintaxis de JavaScript
+        run: |
+          for script in scripts/*.mjs test/*.mjs; do
+            node --check "$script"
+          done
+
+      - name: Validar Compose local y música
+        env:
+          MUSIC_BOT_EMAIL: musicbot@example.invalid
+          MUSIC_BOT_PASSWORD: IsolatedTest123
+        run: |
+          docker compose --env-file .env.local.example \
+            -f docker-compose.yml --profile '*' config --quiet
+          docker compose --env-file .env.local.example \
+            -f docker-compose.yml -f docker-compose.music.yml \
+            --profile '*' config --quiet
+
+      - name: Validar Compose de producción y LiveKit Cloud
+        env:
+          LIVEKIT_CLOUD_API_URL: https://livekit.example.invalid
+          LIVEKIT_CLOUD_WS_URL: wss://livekit.example.invalid
+          LIVEKIT_CLOUD_API_KEY: isolated_test_key
+          LIVEKIT_CLOUD_API_SECRET: isolated_test_secret_at_least_32_characters
+        run: |
+          # El checkout de CI usa un .env generado solo con valores ficticios.
+          node test/billing-production-fixture.mjs .env
+          trap 'rm -f .env' EXIT
+          docker compose --env-file .env \
+            -f docker-compose.prod.yml --profile '*' \
+            config --quiet
+          docker compose --env-file .env \
+            -f docker-compose.prod.yml -f docker-compose.livekit-cloud.yml \
+            --profile '*' config --quiet
+          docker compose --env-file .env.local.example \
+            -f docker-compose.yml -f docker-compose.livekit-cloud.yml \
+            --profile '*' config --quiet
+
+      - name: Tests de configuración y arranque
+        run: node --test test/*.test.mjs
