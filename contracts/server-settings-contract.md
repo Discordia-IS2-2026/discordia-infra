@@ -81,9 +81,10 @@ Al menos uno de estos campos:
   cualquier otra URL es `400`. Es la misma validación que el `iconUrl` del crear.
 - Un campo ausente no se modifica. No se aceptan campos desconocidos.
 - Si un campo es inválido no se guarda ninguno.
-- El banner personalizado corresponde al nivel 2 de boost según la consigna. Hoy
-  está habilitado para todos los servidores; servers tiene un único punto de
-  chequeo (`canUseServerBanner`) para cuando exista monetización.
+- El banner personalizado corresponde al nivel 2 de boost (15 boosts activos).
+  Sin ese nivel, poner un banner nuevo responde `403` con
+  `code: CUSTOM_BANNER_LOCKED`; quitarlo (`null`) siempre se permite. Al perder el
+  nivel 2 servers quita el banner y publica `server.updated`.
 
 #### Devuelve - 200
 

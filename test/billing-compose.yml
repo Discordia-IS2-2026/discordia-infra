@@ -15,14 +15,36 @@ services:
       - /var/lib/postgresql/data
   gateway:
     ports: !reset []
+    environment:
+      JWT_SECRET: isolated_staff_jwt_secret_at_least_32_chars
+      INTERNAL_SERVICE_TOKEN: ${STAFF_POINTS_TEST_INTERNAL_TOKEN-isolated_internal_service_token_at_least_32_chars}
+      STAFF_POINT_ADJUSTMENT_RATE_LIMIT_MAX_ATTEMPTS: "5"
+      STAFF_POINT_ADJUSTMENT_RATE_LIMIT_WINDOW_SECONDS: "60"
     depends_on: !override
       redis:
         condition: service_healthy
       billing:
         condition: service_healthy
+      users:
+        condition: service_healthy
+  users:
+    ports: !reset []
+    environment:
+      JWT_SECRET: isolated_staff_jwt_secret_at_least_32_chars
+      INTERNAL_SERVICE_TOKEN: ${STAFF_POINTS_TEST_INTERNAL_TOKEN-isolated_internal_service_token_at_least_32_chars}
+      RABBITMQ_URL: ""
+      MESSAGING_SERVICE_URL: ""
+      SPOTIFY_ENABLED: "false"
   billing:
     ports: !reset []
     environment:
+      BILLING_STAFF_POINTS_ENABLED: "true"
+      JWT_SECRET: isolated_staff_jwt_secret_at_least_32_chars
+      INTERNAL_SERVICE_TOKEN: ${STAFF_POINTS_TEST_INTERNAL_TOKEN-isolated_internal_service_token_at_least_32_chars}
+      BILLING_POINTS_ENABLED: "false"
+      # Deliberately partial/stale: wrapper must ignore disabled Points.
+      MERCADOPAGO_POINTS_ACCESS_TOKEN: "FAKE_DORMANT_PARTIAL_TOKEN"
+      POINTS_INTENT_TTL_MINUTES: "invalid"
       DATABASE_URL: postgresql://billing:isolated_billing_test@postgres:5432/discordia_billing
       MERCADOPAGO_ACCESS_TOKEN: ""
       MERCADOPAGO_BACK_URL: ""
@@ -30,3 +52,6 @@ services:
       MERCADOPAGO_NOTIFICATIONS_SECRET: ""
       MERCADOPAGO_COLLECTOR_ID: ""
       MERCADOPAGO_LIVE_MODE: ""
+networks:
+  default:
+    internal: true

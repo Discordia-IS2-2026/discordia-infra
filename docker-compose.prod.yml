@@ -142,9 +142,28 @@ services:
       GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
       TEST_POSTGRES_DB: discordia_users_test
 
+      # Cuentas de servicio (claim "bot": true; voz las deja estar en varios canales a la
+      # vez). Por defecto, la del bot de musica.
+      BOT_ACCOUNT_EMAILS: ${BOT_ACCOUNT_EMAILS:-${MUSIC_BOT_EMAIL:-}}
+
       # 2FA: obligatoria. Con :? docker compose (y por lo tanto deploy.sh, en su
       # `compose config`) falla con este mensaje si falta o esta vacia.
       TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?Falta TOTP_ENCRYPTION_KEY en .env (clave Fernet del 2FA de users; ver .env.prod.example)}
+
+      # Actividad "escuchando en Spotify" (opcional, apagada por defecto). Con
+      # SPOTIFY_ENABLED=true users no arranca si falta alguna de las otras cuatro.
+      SPOTIFY_ENABLED: ${SPOTIFY_ENABLED:-false}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
+      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-}
+      SPOTIFY_TOKEN_ENCRYPTION_KEY: ${SPOTIFY_TOKEN_ENCRYPTION_KEY:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+
+      # Amigos: eventos al exchange discordia.users (outbox + relay) y consulta de
+      # bloqueos a messaging (falla cerrada con 503 si no responde).
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      RABBITMQ_USERS_EXCHANGE: discordia.users
+      MESSAGING_SERVICE_URL: http://messaging:4030
     expose:
       - "8000"
     networks:
@@ -181,6 +200,9 @@ services:
       STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       STORAGE_BUCKET: ${STORAGE_BUCKET}
       STORAGE_PUBLIC_BASE_URL: ${STORAGE_PUBLIC_BASE_URL}
+      # Límite de adjuntos por plan: media le pregunta a billing si el usuario es Premium (50 MB).
+      BILLING_SERVICE_URL: http://billing:4060
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
     expose:
       - "8001"
     networks:
@@ -248,6 +270,10 @@ services:
       MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:?Falta MEDIA_PUBLIC_BASE_URL en .env (igual a STORAGE_PUBLIC_BASE_URL; ver .env.prod.example)}
       # Reportes: lee el mensaje reportado (GET /internal/messages/:id).
       MESSAGING_SERVICE_URL: http://messaging:4030
+      # Emojis personalizados: valida el archivo real y borra el de una carga rechazada.
+      MEDIA_SERVICE_URL: http://media:8001
+      # Boosts: billing descuenta el precio en puntos (POST /internal/boosts/charges).
+      BILLING_SERVICE_URL: http://billing:4060
     expose:
       - "4020"
       - "4022"
@@ -298,6 +324,30 @@ services:
         condition: service_healthy
     restart: "on-failure:3"
 
+  # Galería multimedia: indexa una sola vez los adjuntos que ya existían
+  # (discordia-messaging/docs/contracts/media-gallery.contract.md).
+  messaging-media-backfill:
+    build:
+      context: ../discordia-messaging
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_MESSAGING:-unknown}
+    command: ["node", "dist/jobs/backfill-media-gallery.js", "--once"]
+    environment:
+      NODE_ENV: production
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: "9042"
+      CASSANDRA_KEYSPACE: discordia_messaging
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
+      JWT_SECRET: ${JWT_SECRET}
+    networks:
+      - discordia
+    depends_on:
+      # messaging crea el schema y aplica sus migraciones al arrancar: el backfill
+      # espera a que esté healthy (antes esperaba a messaging-migrate).
+      messaging:
+        condition: service_healthy
+    restart: "on-failure:3"
+
   messaging:
     build:
       context: ../discordia-messaging
@@ -316,11 +366,22 @@ services:
       REDIS_URL: redis://redis:6379
       SERVERS_SERVICE_URL: http://servers:4020
       USERS_SERVICE_URL: http://users:8000
+      # Adjuntos: valida los archivos contra media y los borra al eliminar el mensaje.
+      # La base pública tiene que ser igual a STORAGE_PUBLIC_BASE_URL.
+      MEDIA_SERVICE_URL: http://media:8001
+      BILLING_SERVICE_URL: http://billing:4060
+      BILLING_TIMEOUT_MS: "2000"
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:?Falta MEDIA_PUBLIC_BASE_URL en .env (igual a STORAGE_PUBLIC_BASE_URL; ver .env.prod.example)}
 
       JWT_SECRET: ${JWT_SECRET}
       SKIP_MEMBERSHIP_CHECK: "false"
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       ACTIVITY_SERVICE_TOKEN: ${ACTIVITY_SERVICE_TOKEN:?Falta ACTIVITY_SERVICE_TOKEN en .env}
+
+      # GIFs (GIPHY). Opcional: sin key, el picker de GIFs responde 503.
+      GIPHY_API_KEY: ${GIPHY_API_KEY:-}
+      GIPHY_RATING: ${GIPHY_RATING:-pg-13}
+      GIPHY_LANG: ${GIPHY_LANG:-es}
 
       PORT: "4030"
       HEALTH_PORT: "4031"
@@ -390,6 +451,9 @@ services:
       labels:
         org.opencontainers.image.revision: ${GIT_SHA_BILLING:-unknown}
     restart: unless-stopped
+    entrypoint: ["sh", "/start-billing.sh"]
+    volumes:
+      - ./scripts/start-billing.sh:/start-billing.sh:ro
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
@@ -397,6 +461,13 @@ services:
       LOG_LEVEL: info
       DATABASE_URL: ${BILLING_DATABASE_URL:?Falta BILLING_DATABASE_URL en .env}
       MERCADOPAGO_ACCESS_TOKEN: ${BILLING_MERCADOPAGO_ACCESS_TOKEN:?Falta BILLING_MERCADOPAGO_ACCESS_TOKEN en .env}
+      BILLING_STAFF_POINTS_ENABLED: ${BILLING_STAFF_POINTS_ENABLED:-false}
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      USERS_SERVICE_URL: http://users:8000
+      STAFF_POINTS_MAX_ABSOLUTE_DELTA: ${BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA:-50000}
+      STAFF_POINTS_USERS_TIMEOUT_MS: ${BILLING_STAFF_POINTS_USERS_TIMEOUT_MS:-3000}
+      BOOST_PRICE_POINTS: ${BILLING_BOOST_PRICE_POINTS:-100}
       MERCADOPAGO_BACK_URL: ${BILLING_MERCADOPAGO_BACK_URL:?Falta BILLING_MERCADOPAGO_BACK_URL en .env}
       MERCADOPAGO_TIMEOUT_MS: ${BILLING_MERCADOPAGO_TIMEOUT_MS:-10000}
       # Never silently downgrade signed production callbacks to unsigned IPN.
@@ -404,6 +475,16 @@ services:
       MERCADOPAGO_NOTIFICATIONS_SECRET: ${BILLING_MERCADOPAGO_NOTIFICATIONS_SECRET:?Falta BILLING_MERCADOPAGO_NOTIFICATIONS_SECRET en .env}
       MERCADOPAGO_COLLECTOR_ID: ${BILLING_MERCADOPAGO_COLLECTOR_ID:?Falta BILLING_MERCADOPAGO_COLLECTOR_ID en .env}
       MERCADOPAGO_LIVE_MODE: ${BILLING_MERCADOPAGO_LIVE_MODE:?Falta BILLING_MERCADOPAGO_LIVE_MODE en .env}
+      BILLING_POINTS_ENABLED: ${BILLING_POINTS_ENABLED:-false}
+      POINTS_CHECKOUT_ENABLED: ${BILLING_POINTS_CHECKOUT_ENABLED:-false}
+      POINTS_INTENT_TTL_MINUTES: ${BILLING_POINTS_INTENT_TTL_MINUTES:-30}
+      MERCADOPAGO_POINTS_ACCESS_TOKEN: ${BILLING_MERCADOPAGO_POINTS_ACCESS_TOKEN:-}
+      MERCADOPAGO_POINTS_BACK_URL: ${BILLING_MERCADOPAGO_POINTS_BACK_URL:-}
+      MERCADOPAGO_POINTS_COLLECTOR_ID: ${BILLING_MERCADOPAGO_POINTS_COLLECTOR_ID:-}
+      MERCADOPAGO_POINTS_APPLICATION_ID: ${BILLING_MERCADOPAGO_POINTS_APPLICATION_ID:-}
+      MERCADOPAGO_POINTS_NOTIFICATIONS_SECRET: ${BILLING_MERCADOPAGO_POINTS_NOTIFICATIONS_SECRET:-}
+      MERCADOPAGO_POINTS_LIVE_MODE: ${BILLING_MERCADOPAGO_POINTS_LIVE_MODE:-}
+      MERCADOPAGO_POINTS_TIMEOUT_MS: ${BILLING_MERCADOPAGO_POINTS_TIMEOUT_MS:-10000}
       NOTIFICATIONS_PORT: "4061"
     # Only Gateway/Caddy route traffic: neither listener is published on the host.
     expose:
@@ -425,8 +506,11 @@ services:
         - >-
           Promise.all([
           fetch('http://127.0.0.1:4060/readyz', {signal: AbortSignal.timeout(4000)}),
-          fetch('http://127.0.0.1:4061/billing/webhooks/mercadopago', {signal: AbortSignal.timeout(4000)})
-          ]).then(([api, webhook]) => process.exit(api.ok && webhook.status === 405 ? 0 : 1))
+          fetch('http://127.0.0.1:4060/livez', {signal: AbortSignal.timeout(4000)}),
+          fetch('http://127.0.0.1:4061/billing/webhooks/mercadopago', {signal: AbortSignal.timeout(4000)}),
+          ...(process.env.BILLING_POINTS_ENABLED === 'true' ?
+          [fetch('http://127.0.0.1:4061/billing/webhooks/mercadopago/points', {signal: AbortSignal.timeout(4000)})] : [])
+          ]).then(([api, live, ...webhooks]) => process.exit(api.ok && live.ok && webhooks.every(r => r.status === 405) ? 0 : 1))
           .catch(() => process.exit(1))
       interval: 10s
       timeout: 5s
@@ -477,6 +561,7 @@ services:
       RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
       RABBITMQ_SERVERS_EXCHANGE: discordia.servers
       RABBITMQ_VOICE_EXCHANGE: discordia.voice
+      RABBITMQ_USERS_EXCHANGE: discordia.users
 
       REDIS_URL: redis://redis:6379
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
@@ -524,6 +609,8 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       REDIS_URL: redis://redis:6379
+      USERS_SERVICE_URL: http://users:8000
+      SPOTIFY_ACTIVITY_ENABLED: ${SPOTIFY_ACTIVITY_ENABLED:-true}
     expose:
       - "4050"
     networks:
@@ -594,6 +681,62 @@ services:
       timeout: 5s
       retries: 12
       start_period: 15s
+  music:
+    build:
+      context: ../discordia-music
+      labels:
+        org.opencontainers.image.revision: ${GIT_SHA_MUSIC:-unknown}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      PORT: "4055"
+
+      GATEWAY_URL: http://gateway:3000
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      VOICE_SERVICE_URL: http://voice:4040
+      MUSIC_VOICE_ENABLED: ${MUSIC_VOICE_ENABLED:-true}
+      COMMAND_PREFIX: ${MUSIC_COMMAND_PREFIX:-!}
+
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
+      RABBITMQ_MUSIC_QUEUE: discordia-music.commands
+
+      BOT_NAME: ${MUSIC_BOT_NAME:-MusicBot}
+      BOT_EMAIL: ${MUSIC_BOT_EMAIL:?falta MUSIC_BOT_EMAIL en .env}
+      BOT_PASSWORD: ${MUSIC_BOT_PASSWORD:?falta MUSIC_BOT_PASSWORD en .env}
+      BOT_INVITE_CODE: ${MUSIC_BOT_INVITE_CODE:-}
+
+      # YouTube pide sesión desde IPs de datacenter ("Sign in to confirm you're
+      # not a bot"). Las cookies de una cuenta descartable viven en
+      # secrets/ytdlp/cookies.txt y se montan abajo, de sólo lectura.
+      YTDLP_COOKIES_FILE: /data/ytdlp/cookies.txt
+      YTDLP_PROXY: ${YTDLP_PROXY:-}
+      YTDLP_EXTRACTOR_ARGS: ${YTDLP_EXTRACTOR_ARGS:-}
+    volumes:
+      - ${MUSIC_YTDLP_DIR:-./secrets/ytdlp}:/data/ytdlp:ro
+    expose:
+      - "4055"
+    networks:
+      - discordia
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:4055/readyz')
+          .then(r => process.exit(r.ok ? 0 : 1))
+          .catch(() => process.exit(1))
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
   gateway:
     build:
       context: ../discordia-gateway
@@ -618,6 +761,11 @@ services:
       VOICE_SERVICE_URL: http://voice:4040
       PRESENCE_SERVICE_URL: http://presence:4050
       BILLING_SERVICE_URL: http://billing:4060
+      POINT_PURCHASE_RATE_LIMIT_MAX_ATTEMPTS: ${POINT_PURCHASE_RATE_LIMIT_MAX_ATTEMPTS:-5}
+      POINT_PURCHASE_RATE_LIMIT_WINDOW_SECONDS: ${POINT_PURCHASE_RATE_LIMIT_WINDOW_SECONDS:-60}
+      STAFF_POINT_ADJUSTMENT_RATE_LIMIT_MAX_ATTEMPTS: ${STAFF_POINT_ADJUSTMENT_RATE_LIMIT_MAX_ATTEMPTS:-5}
+      STAFF_POINT_ADJUSTMENT_RATE_LIMIT_WINDOW_SECONDS: ${STAFF_POINT_ADJUSTMENT_RATE_LIMIT_WINDOW_SECONDS:-60}
+      MUSIC_SERVICE_URL: http://music:4055
 
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}

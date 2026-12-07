@@ -96,13 +96,23 @@ services:
       MESSAGING_SERVICE_URL: http://messaging:4030
       NOTIFICATIONS_SERVICE_URL: http://notifications:4040
       BILLING_SERVICE_URL: http://billing:4060
+      POINT_PURCHASE_RATE_LIMIT_MAX_ATTEMPTS: ${POINT_PURCHASE_RATE_LIMIT_MAX_ATTEMPTS:-5}
+      POINT_PURCHASE_RATE_LIMIT_WINDOW_SECONDS: ${POINT_PURCHASE_RATE_LIMIT_WINDOW_SECONDS:-60}
+      STAFF_POINT_ADJUSTMENT_RATE_LIMIT_MAX_ATTEMPTS: ${STAFF_POINT_ADJUSTMENT_RATE_LIMIT_MAX_ATTEMPTS:-5}
+      STAFF_POINT_ADJUSTMENT_RATE_LIMIT_WINDOW_SECONDS: ${STAFF_POINT_ADJUSTMENT_RATE_LIMIT_WINDOW_SECONDS:-60}
       # Voz: el gateway rutea /voice (REST) y /voice-socket (WebSocket de presencia).
       VOICE_SERVICE_URL: http://voice:4040
       # Presencia de usuario: el gateway rutea /presence-socket (WebSocket).
       PRESENCE_SERVICE_URL: http://presence:4050
+      # Bot de música: corre en network_mode host (ver docker-compose.music.yml),
+      # por eso el gateway lo alcanza por el host. En Linux, extra_hosts resuelve
+      # host.docker.internal con host-gateway.
+      MUSIC_SERVICE_URL: http://host.docker.internal:4055
       CORS_ALLOWED_ORIGINS: ${LOCAL_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:3000:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       redis:
         condition: service_healthy
@@ -134,6 +144,10 @@ services:
       STORAGE_SECRET_KEY: discordia123
       STORAGE_BUCKET: discordia-media
       STORAGE_PUBLIC_BASE_URL: ${LOCAL_STORAGE_PUBLIC_BASE_URL:-http://localhost:9000/discordia-media}
+      # Límite de adjuntos por plan: al firmar una subida de más de 10 MB, media le
+      # pregunta a billing si el usuario es Premium (50 MB). Sin respuesta, rige 10 MB.
+      BILLING_SERVICE_URL: http://billing:4060
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:8001:8001"
     depends_on:
@@ -173,9 +187,34 @@ services:
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-discordiainge2@gmail.com}
       FRONTEND_BASE_URL: ${LOCAL_FRONTEND_BASE_URL:-http://localhost:5173}
       GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
+      # Cuentas de servicio: su access token lleva "bot": true y voz las deja estar en
+      # varios canales a la vez (el bot de musica, uno por servidor). Por defecto, la del bot.
+      BOT_ACCOUNT_EMAILS: ${BOT_ACCOUNT_EMAILS:-${MUSIC_BOT_EMAIL:-}}
+      # Actividad "escuchando en Spotify". Apagada por defecto: para probarla, crear la
+      # app en developer.spotify.com, registrar SPOTIFY_REDIRECT_URI tal cual y poner
+      # SPOTIFY_ENABLED=true con el client id/secret en el .env.
+      SPOTIFY_ENABLED: ${SPOTIFY_ENABLED:-false}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
+      # Spotify no acepta "localhost" como redirect URI: va por 127.0.0.1 al gateway.
+      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-http://127.0.0.1:3000/users/connections/spotify/callback}
+      # Clave Fernet de desarrollo para el refresh token de Spotify (distinta de la de TOTP).
+      SPOTIFY_TOKEN_ENCRYPTION_KEY: ${SPOTIFY_TOKEN_ENCRYPTION_KEY:-5ZTnuxUV7ssYaxtwIooVBuvUIcYeyuJfw5DmUXjREEY=}
+      # /internal/spotify/* (lo llama presence). Vacío: no se exige.
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       TEST_POSTGRES_DB: discordia_users_test
+      # Amigos: los cambios salen como eventos al exchange discordia.users (outbox +
+      # relay, ver discordia-users/docs/EVENTOS_RABBITMQ.md) y notifications los avisa
+      # por socket. Si RabbitMQ no esta, los eventos esperan en outbox_events.
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      RABBITMQ_USERS_EXCHANGE: discordia.users
+      # Bloqueos de DMs: users se los pregunta a messaging antes de crear o aceptar
+      # una solicitud. Sin depends_on: messaging ya depende de users, y si no responde
+      # la solicitud falla con 503 (no se crea).
+      MESSAGING_SERVICE_URL: http://messaging:4030
     ports:
-      - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:8000:8000"
+      # Debug only: /internal/billing must never follow the LAN bind of Gateway.
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -215,6 +254,25 @@ services:
         condition: service_completed_successfully
     restart: "on-failure:3"
 
+  # Galería multimedia: indexa una sola vez los adjuntos que ya existían
+  # (discordia-messaging/docs/contracts/media-gallery.contract.md).
+  messaging-media-backfill:
+    build: ../discordia-messaging
+    command: ["node", "dist/jobs/backfill-media-gallery.js", "--once"]
+    environment:
+      NODE_ENV: production
+      CASSANDRA_CONTACT_POINTS: cassandra
+      CASSANDRA_PORT: 9042
+      CASSANDRA_KEYSPACE: discordia_messaging
+      CASSANDRA_LOCAL_DATACENTER: datacenter1
+      JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
+    depends_on:
+      cassandra:
+        condition: service_healthy
+      messaging-migrate:
+        condition: service_completed_successfully
+    restart: "on-failure:3"
+
   messaging:
     build: ../discordia-messaging
     environment:
@@ -227,9 +285,19 @@ services:
       REDIS_URL: redis://redis:6379
       SERVERS_SERVICE_URL: http://servers:4020
       USERS_SERVICE_URL: http://users:8000
+      # Adjuntos: tamaño y tipo reales de los archivos, y borrado al eliminar el
+      # mensaje. La base pública tiene que ser la misma STORAGE_PUBLIC_BASE_URL de media.
+      MEDIA_SERVICE_URL: http://media:8001
+      BILLING_SERVICE_URL: http://billing:4060
+      BILLING_TIMEOUT_MS: "2000"
+      MEDIA_PUBLIC_BASE_URL: ${LOCAL_STORAGE_PUBLIC_BASE_URL:-http://localhost:9000/discordia-media}
       ACTIVITY_SERVICE_TOKEN: ${ACTIVITY_SERVICE_TOKEN:-local-development-activity-token}
       JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      # GIFs (GIPHY). Sin key, /gifs/* y los mensajes con gif responden 503.
+      GIPHY_API_KEY: ${GIPHY_API_KEY:-}
+      GIPHY_RATING: ${GIPHY_RATING:-pg-13}
+      GIPHY_LANG: ${GIPHY_LANG:-es}
       SKIP_MEMBERSHIP_CHECK: "false"
       PORT: 4030
       HEALTH_PORT: 4031
@@ -283,6 +351,10 @@ services:
       # Base de las URLs públicas de media: la misma que STORAGE_PUBLIC_BASE_URL de
       # media (mismo default). servers solo acepta íconos y banners bajo esta base.
       MEDIA_PUBLIC_BASE_URL: ${LOCAL_STORAGE_PUBLIC_BASE_URL:-http://localhost:9000/discordia-media}
+      # Emojis personalizados: valida el archivo real y borra el de una carga rechazada.
+      MEDIA_SERVICE_URL: http://media:8001
+      # Boosts: billing descuenta el precio en puntos (POST /internal/boosts/charges).
+      BILLING_SERVICE_URL: http://billing:4060
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4020:4020"
     expose:
@@ -333,16 +405,38 @@ services:
     build:
       context: ../discordia-billing
       target: runtime
+    restart: unless-stopped
+    entrypoint: ["sh", "/start-billing.sh"]
+    volumes:
+      - ./scripts/start-billing.sh:/start-billing.sh:ro
     environment:
       NODE_ENV: production
       PORT: "4060"
       DATABASE_URL: ${BILLING_DATABASE_URL:-postgresql://billing:billing_local_only@postgres:5432/discordia_billing}
       MERCADOPAGO_ACCESS_TOKEN: ${BILLING_MERCADOPAGO_ACCESS_TOKEN:-}
+      BILLING_STAFF_POINTS_ENABLED: ${BILLING_STAFF_POINTS_ENABLED:-false}
+      JWT_SECRET: ${JWT_SECRET:-local-development-secret-change-me}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      USERS_SERVICE_URL: http://users:8000
+      STAFF_POINTS_MAX_ABSOLUTE_DELTA: ${BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA:-50000}
+      STAFF_POINTS_USERS_TIMEOUT_MS: ${BILLING_STAFF_POINTS_USERS_TIMEOUT_MS:-3000}
+      BOOST_PRICE_POINTS: ${BILLING_BOOST_PRICE_POINTS:-100}
       MERCADOPAGO_BACK_URL: ${BILLING_MERCADOPAGO_BACK_URL:-}
       MERCADOPAGO_NOTIFICATIONS_MODE: ${BILLING_MERCADOPAGO_NOTIFICATIONS_MODE:-}
       MERCADOPAGO_NOTIFICATIONS_SECRET: ${BILLING_MERCADOPAGO_NOTIFICATIONS_SECRET:-}
       MERCADOPAGO_COLLECTOR_ID: ${BILLING_MERCADOPAGO_COLLECTOR_ID:-}
       MERCADOPAGO_LIVE_MODE: ${BILLING_MERCADOPAGO_LIVE_MODE:-}
+      MERCADOPAGO_TIMEOUT_MS: ${BILLING_MERCADOPAGO_TIMEOUT_MS:-10000}
+      BILLING_POINTS_ENABLED: ${BILLING_POINTS_ENABLED:-false}
+      POINTS_CHECKOUT_ENABLED: ${BILLING_POINTS_CHECKOUT_ENABLED:-false}
+      POINTS_INTENT_TTL_MINUTES: ${BILLING_POINTS_INTENT_TTL_MINUTES:-30}
+      MERCADOPAGO_POINTS_ACCESS_TOKEN: ${BILLING_MERCADOPAGO_POINTS_ACCESS_TOKEN:-}
+      MERCADOPAGO_POINTS_BACK_URL: ${BILLING_MERCADOPAGO_POINTS_BACK_URL:-}
+      MERCADOPAGO_POINTS_COLLECTOR_ID: ${BILLING_MERCADOPAGO_POINTS_COLLECTOR_ID:-}
+      MERCADOPAGO_POINTS_APPLICATION_ID: ${BILLING_MERCADOPAGO_POINTS_APPLICATION_ID:-}
+      MERCADOPAGO_POINTS_NOTIFICATIONS_SECRET: ${BILLING_MERCADOPAGO_POINTS_NOTIFICATIONS_SECRET:-}
+      MERCADOPAGO_POINTS_LIVE_MODE: ${BILLING_MERCADOPAGO_POINTS_LIVE_MODE:-}
+      MERCADOPAGO_POINTS_TIMEOUT_MS: ${BILLING_MERCADOPAGO_POINTS_TIMEOUT_MS:-10000}
       NOTIFICATIONS_PORT: "4061"
     # API 4060 is private to Gateway. Only the callback listener is published,
     # on loopback even when LOCAL_BIND_ADDRESS permits LAN access to Gateway.
@@ -351,6 +445,7 @@ services:
     depends_on:
       billing-migrate:
         condition: service_completed_successfully
+    stop_grace_period: 30s
 
   notifications-migrate:
     build:
@@ -382,6 +477,7 @@ services:
       RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
       RABBITMQ_SERVERS_EXCHANGE: discordia.servers
       RABBITMQ_VOICE_EXCHANGE: discordia.voice
+      RABBITMQ_USERS_EXCHANGE: discordia.users
       REDIS_URL: redis://redis:6379
       # Web Push: opcionales; se configuran en .env.local.
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
@@ -418,6 +514,11 @@ services:
       REDIS_URL: redis://redis:6379
       # CA2: segundos sin actividad antes de pasar a ausente (milisegundos en el servicio).
       PRESENCE_IDLE_TIMEOUT_MS: ${PRESENCE_IDLE_TIMEOUT_MS:-300000}
+      # Actividad de Spotify: presence pide los tokens a users y sondea Spotify.
+      # Si users tiene SPOTIFY_ENABLED=false no hay conexiones y el sondeo no hace nada.
+      USERS_SERVICE_URL: http://users:8000
+      SPOTIFY_ACTIVITY_ENABLED: ${SPOTIFY_ACTIVITY_ENABLED:-true}
+      SPOTIFY_POLL_INTERVAL_MS: ${SPOTIFY_POLL_INTERVAL_MS:-30000}
     ports:
       - "${LOCAL_BIND_ADDRESS:-127.0.0.1}:4050:4050"
     depends_on:

@@ -278,6 +278,7 @@ check_messaging_migrations() {
 # --- 4-6. Build, salud y commits -------------------------------------------------
 
 check_billing_configuration() {
+  check_staff_points_configuration
   local url secret collector live back
   url="$(env_value BILLING_DATABASE_URL)"
   # Never let a typo run Billing migrations as the PostgreSQL administrator or
@@ -293,6 +294,59 @@ check_billing_configuration() {
   [[ "$live" == true || "$live" == false ]] || die "BILLING_MERCADOPAGO_LIVE_MODE debe ser true o false."
   back="$(env_value BILLING_MERCADOPAGO_BACK_URL)"
   [[ "$back" == https://* && ! "$back" =~ [[:space:]] ]] || die "el retorno de Billing debe ser HTTPS."
+  local enabled="$(env_value BILLING_POINTS_ENABLED)" value key
+  [[ -z "$enabled" || "$enabled" == false || "$enabled" == true ]] || die "BILLING_POINTS_ENABLED debe ser true o false."
+  if [[ "$enabled" == true ]]; then
+    for key in ACCESS_TOKEN NOTIFICATIONS_SECRET COLLECTOR_ID APPLICATION_ID LIVE_MODE BACK_URL; do
+      value="$(env_value "BILLING_MERCADOPAGO_POINTS_$key")"
+      [[ -n "$value" && ! "$value" =~ [[:space:]] ]] || die "falta configuración válida de Puntos: $key (sin valores en logs)."
+      case "$key" in
+        ACCESS_TOKEN) [[ "$value" != "$(env_value BILLING_MERCADOPAGO_ACCESS_TOKEN)" ]] || die "Puntos y Premium requieren tokens independientes." ;;
+        NOTIFICATIONS_SECRET) [[ ${#value} -ge 32 && "$value" != "$secret" ]] || die "Puntos requiere HMAC propio de al menos 32 caracteres." ;;
+        COLLECTOR_ID|APPLICATION_ID) [[ "$value" =~ ^[0-9]{1,30}$ ]] || die "ID de Puntos inválido: $key." ;;
+        LIVE_MODE) [[ "$value" == true || "$value" == false ]] || die "LIVE_MODE de Puntos debe ser explícito." ;;
+        BACK_URL) [[ "$value" == https://* ]] || die "el retorno de Puntos debe ser HTTPS." ;;
+      esac
+    done
+    value="$(env_value BILLING_POINTS_CHECKOUT_ENABLED)"
+    [[ -z "$value" || "$value" == true || "$value" == false ]] || die "BILLING_POINTS_CHECKOUT_ENABLED inválido."
+  fi
+  [[ "$(env_value POINTS_CLI_ALLOW_WRITES)" != true ]] || die "No habilitar POINTS_CLI_ALLOW_WRITES en producción."
+}
+
+# Feature-specific checks: no values or secret material in errors.
+check_staff_points_configuration() {
+  local enabled token jwt value name maximum
+  enabled="$(env_value BILLING_STAFF_POINTS_ENABLED)"
+  [[ -z "$enabled" || "$enabled" == true || "$enabled" == false ]] ||
+    die "BILLING_STAFF_POINTS_ENABLED debe ser true o false."
+  for name in STAFF_POINT_ADJUSTMENT_RATE_LIMIT_MAX_ATTEMPTS STAFF_POINT_ADJUSTMENT_RATE_LIMIT_WINDOW_SECONDS; do
+    maximum=10000
+    [[ "$name" != *_WINDOW_SECONDS ]] || maximum=86400
+    value="$(env_value "$name")"
+    if [[ -n "$value" ]]; then
+      [[ "$value" =~ ^[1-9][0-9]{0,4}$ ]] && ((10#$value <= maximum)) ||
+        die "$name debe ser un entero positivo dentro del rango permitido."
+    fi
+  done
+  [[ "$enabled" == true ]] || return 0
+  token="$(env_value INTERNAL_SERVICE_TOKEN)"
+  jwt="$(env_value JWT_SECRET)"
+  if [[ -n "$token" ]]; then
+    [[ ${#token} -ge 32 && ! "$token" =~ [[:space:]] ]] ||
+      die "INTERNAL_SERVICE_TOKEN configurado requiere al menos 32 caracteres sin espacios para ajustes staff."
+  fi
+  [[ -n "$jwt" ]] || die "JWT_SECRET es obligatorio para ajustes staff."
+  value="$(env_value BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA)"
+  if [[ -n "$value" ]]; then
+    [[ "$value" =~ ^[1-9][0-9]{0,9}$ ]] && ((10#$value <= 2147483647)) ||
+      die "BILLING_STAFF_POINTS_MAX_ABSOLUTE_DELTA debe estar entre 1 y 2147483647."
+  fi
+  value="$(env_value BILLING_STAFF_POINTS_USERS_TIMEOUT_MS)"
+  if [[ -n "$value" ]]; then
+    [[ "$value" =~ ^[1-9][0-9]{0,4}$ ]] && ((10#$value <= 10000)) ||
+      die "BILLING_STAFF_POINTS_USERS_TIMEOUT_MS debe estar entre 1 y 10000."
+  fi
 }
 
 check_billing_artifacts() {
@@ -305,6 +359,27 @@ check_billing_artifacts() {
   grep -q 'BILLING_SERVICE_URL' "$gateway/src/config.ts" &&
     grep -q 'billingProxy' "$gateway/src/app.ts" ||
     die "el Gateway seleccionado no integra Billing; publicar su proxy en la rama de deploy antes de continuar."
+  [[ -f scripts/start-billing.sh ]] || die "falta el arranque seguro de Billing."
+  # Disabled Points must not prevent deploying the existing Premium integration.
+  # Enabling even just payment verification requires the complete Points release.
+  if [[ "$(env_value BILLING_POINTS_ENABLED)" == true ]]; then
+    [[ -f "$dir/src/modules/points/payments.service.ts" && -f "$dir/src/modules/points/public.controller.ts" ]] &&
+      grep -q 'points-max' "$dir/src/modules/points/seed.ts" &&
+      grep -q 'seedPointPackages' "$dir/src/bootstrap.ts" &&
+      grep -q 'billing-point-purchases' "$gateway/src/app.ts" &&
+      [[ -f "$gateway/src/pointPurchaseRateLimit.config.ts" ]] ||
+      die "Billing/Gateway de deploy no contienen catálogo automático, pagos y rate limiting de Puntos; integrar los commits antes de desplegar."
+  fi
+  if [[ "$(env_value BILLING_STAFF_POINTS_ENABLED)" == true ]]; then
+    [[ -f "$dir/src/modules/staff-points/staff-points.controller.ts" ]] &&
+      grep -q 'staffPoints' "$dir/src/bootstrap.ts" &&
+      [[ -f "$gateway/src/routes/billingStaff.ts" && -f "$gateway/src/middleware/staffSession.ts" ]] &&
+      grep -q 'billingStaffRouter' "$gateway/src/app.ts" &&
+      [[ -f "$gateway/src/staffPointAdjustmentRateLimit.config.ts" ]] &&
+      [[ -f "$ROOT_DIR/discordia-users/app/api/internal_billing.py" ]] &&
+      grep -q 'include_router(router_internal_billing)' "$ROOT_DIR/discordia-users/app/main.py" ||
+      die "Billing/Users/Gateway seleccionados no contienen el contrato y seguridad de ajustes staff; integrar los commits antes de desplegar."
+  fi
 }
 
 export_revisions() {

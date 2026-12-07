@@ -22,9 +22,11 @@ x-trace-id: <opcional>
 | `serverId` | | ✔ | Servidor al que pertenece el canal. **Servers lo devuelve siempre**, con `allowed` true o false. |
 | `channelType` | | ✔ | `"TEXT"` o `"VOICE"`. Voz exige `VOICE`. Se devuelve siempre. |
 | `permissions` | | ✔ | `string[]` con los permisos efectivos del usuario **en ese canal**. `[]` si `allowed` es `false`. |
+| `blockedWords` | | ✔ (aditivo) | `string[]` con las palabras prohibidas del servidor del canal (filtro automático). `[]` si `allowed` es `false` o el servidor no tiene ninguna. Lo usa **messaging**; voice lo ignora. Ver ##8. |
 
 Reglas de compatibilidad (los cambios son **aditivos**):
-- Un consumidor **debe ignorar campos que no conoce** y **no debe depender** de `serverId`, `channelType` ni `permissions` cuando `allowed` es `false`.
+- Un consumidor **debe ignorar campos que no conoce** y **no debe depender** de `serverId`, `channelType`, `permissions` ni `blockedWords` cuando `allowed` es `false`.
+- Un servers anterior al filtro de palabras no manda `blockedWords`; messaging lo trata como `[]` (no filtra nada).
 - Un servers viejo (v1) responde solo `{ "allowed": true|false }`; voz lo acepta salvo que se exija v2 (##5).
 
 ### Ejemplos
@@ -81,3 +83,12 @@ Si servers tiene `INTERNAL_SERVICE_TOKEN`, exige `x-internal-token` igual en `/i
 | `404` | Canal o servidor inexistente | `404` |
 | `5xx`, timeout | Servers no disponible | reintenta; si persiste `503` (**fail-closed**: nunca deja entrar) |
 
+## 8. Palabras prohibidas (`blockedWords`)
+El owner o un `ADMINISTRATOR` define la lista con `PUT /servers/{serverId}/word-filter` (contrato en `discordia-servers/docs/contracts/servers-api.md`). Servers la devuelve acá, tal como está guardada (minúsculas, una palabra por entrada, hasta 100), porque messaging ya consulta este endpoint en cada envío y edición: no hay otra llamada, ni caché, ni evento, y un cambio de la lista vale para el siguiente mensaje.
+
+Messaging compara el `content` por **palabra completa**, sin distinguir mayúsculas ni tildes, y si hay coincidencia responde `422 blocked_words` sin persistir ni publicar nada (contrato en `discordia-messaging/docs/contracts/mensajeria.contract.md`).
+
+```json
+{ "allowed": true, "serverId": "11111111-1111-4111-8111-111111111111", "channelType": "TEXT",
+  "permissions": ["VIEW_CHANNEL", "SEND_MESSAGES"], "blockedWords": ["spoiler", "troll"] }
+```

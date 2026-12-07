@@ -1,0 +1,74 @@
+# Override que levanta el bot de música sobre el stack base (que ya incluye
+# LiveKit y discordia-voice bajo el profile "voice").
+#
+#   docker compose -f docker-compose.yml -f docker-compose.music.yml --profile voice up -d --build
+#
+# (más fácil: ./scripts/dev-up.sh desde discordia-music, que además prepara el .env)
+#
+# NOTA: LiveKit y discordia-voice ahora viven en docker-compose.yml (profile voice),
+# así que este archivo sólo agrega el bot. No los dupliques acá: publicarían los
+# mismos puertos dos veces (4041/4060, 7880-7882) y Compose fallaría.
+#
+# Variables que usa (las crea el script en discordia-infra/.env si faltan):
+#   LOCAL_LIVEKIT_API_SECRET  secreto del SFU (>= 32 chars), compartido por livekit y voice
+#   MUSIC_BOT_NAME       nombre de la cuenta del bot (default MusicBot)
+#   MUSIC_BOT_EMAIL      email de la cuenta del bot (se registra sola si no existe)
+#   MUSIC_BOT_PASSWORD   password (>=8, con mayúscula, minúscula y número)
+#   MUSIC_BOT_INVITE_CODE  opcional: invita al bot a ese servidor al arrancar
+#   MUSIC_YTDLP_DIR      opcional: directorio con cookies.txt de YouTube (default ./secrets/ytdlp)
+#   YTDLP_PROXY          opcional: proxy para yt-dlp si YouTube bloquea por IP
+#
+# El bot corre con network_mode: host para que el WebRTC de LiveKit funcione en una
+# sola máquina: habla con el resto por localhost (puertos ya publicados por el base).
+
+services:
+  music:
+    build: ../discordia-music
+    restart: unless-stopped
+    # Host: así el bot alcanza LiveKit por localhost (WebRTC) y al resto por los
+    # puertos publicados del compose base.
+    network_mode: host
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: info
+      PORT: "4055"
+      GATEWAY_URL: http://localhost:3000
+      # Mismo secreto que el gateway para aceptar POST /music/join (opcional en local).
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      # voice se publica en 4041 (el 4040 del host es notifications; ver compose base).
+      VOICE_SERVICE_URL: http://localhost:4041
+      MUSIC_VOICE_ENABLED: "true"
+      COMMAND_PREFIX: "!"
+      RABBITMQ_URL: amqp://guest:guest@localhost:5672
+      RABBITMQ_MESSAGING_EXCHANGE: discordia.messaging
+      RABBITMQ_MUSIC_QUEUE: discordia-music.commands
+      BOT_NAME: ${MUSIC_BOT_NAME:-MusicBot}
+      BOT_EMAIL: ${MUSIC_BOT_EMAIL}
+      BOT_PASSWORD: ${MUSIC_BOT_PASSWORD}
+      BOT_INVITE_CODE: ${MUSIC_BOT_INVITE_CODE:-}
+      # YouTube pide sesión desde IPs de datacenter ("Sign in to confirm you're
+      # not a bot"): cookies de una cuenta descartable, o un proxy.
+      YTDLP_COOKIES_FILE: /data/ytdlp/cookies.txt
+      YTDLP_PROXY: ${YTDLP_PROXY:-}
+      YTDLP_EXTRACTOR_ARGS: ${YTDLP_EXTRACTOR_ARGS:-}
+    volumes:
+      - ${MUSIC_YTDLP_DIR:-./secrets/ytdlp}:/data/ytdlp:ro
+    depends_on:
+      gateway:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      servers:
+        condition: service_healthy
+      voice:
+        condition: service_started
+    healthcheck:
+      test:
+        - "CMD"
+        - "node"
+        - "-e"
+        - "fetch('http://127.0.0.1:4055/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s

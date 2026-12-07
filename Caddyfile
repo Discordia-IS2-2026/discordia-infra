@@ -19,6 +19,15 @@
         reverse_proxy billing:4061
     }
 
+    handle /billing/webhooks/mercadopago/points {
+        reverse_proxy billing:4061
+    }
+
+    # Users/Billing service verification is private, never a public API.
+    handle /internal/* {
+        respond 404
+    }
+
     handle {
         reverse_proxy gateway:3000
     }
